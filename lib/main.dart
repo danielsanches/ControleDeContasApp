@@ -19,17 +19,20 @@ Future<void> main() async {
   try {
     await App.iniciar();
   } catch (e, pilha) {
-    runApp(MaterialApp(
-      home: Scaffold(
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: SelectableText(
-                'Não foi possível abrir o banco de dados.\n\n$e\n\n$pilha'),
+    runApp(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(
+                'Não foi possível abrir o banco de dados.\n\n$e\n\n$pilha',
+              ),
+            ),
           ),
         ),
       ),
-    ));
+    );
     return;
   }
   runApp(const ContasSimplesApp());
@@ -98,20 +101,25 @@ class _PrincipalState extends State<Principal> {
 
     if (largo) {
       return Scaffold(
-        body: Row(children: [
-          NavigationRail(
-            selectedIndex: _aba,
-            onDestinationSelected: (i) => setState(() => _aba = i),
-            labelType: NavigationRailLabelType.all,
-            destinations: [
-              for (final d in _destinos)
-                NavigationRailDestination(
-                    icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
-            ],
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(child: corpo),
-        ]),
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _aba,
+              onDestinationSelected: (i) => setState(() => _aba = i),
+              labelType: NavigationRailLabelType.all,
+              destinations: [
+                for (final d in _destinos)
+                  NavigationRailDestination(
+                    icon: Icon(d.$1),
+                    selectedIcon: Icon(d.$2),
+                    label: Text(d.$3),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: corpo),
+          ],
+        ),
       );
     }
 
@@ -122,7 +130,11 @@ class _PrincipalState extends State<Principal> {
         onDestinationSelected: (i) => setState(() => _aba = i),
         destinations: [
           for (final d in _destinos)
-            NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+            NavigationDestination(
+              icon: Icon(d.$1),
+              selectedIcon: Icon(d.$2),
+              label: d.$3,
+            ),
         ],
       ),
     );

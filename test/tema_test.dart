@@ -9,7 +9,9 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
-  testWidgets('escolher o tema atualiza o app e e lembrado ao reabrir', (tester) async {
+  testWidgets('escolher o tema atualiza o app e e lembrado ao reabrir', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       final db = await databaseFactoryFfi.openDatabase(
         inMemoryDatabasePath,

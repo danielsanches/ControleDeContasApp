@@ -20,12 +20,15 @@ class Tema {
     final fundo = escuro ? const Color(0xFF0B120F) : const Color(0xFFF3F7F5);
     final borda = esquema.outlineVariant.withValues(alpha: escuro ? 0.5 : 0.7);
 
-    OutlineInputBorder campo(Color cor, [double largura = 1]) => OutlineInputBorder(
+    OutlineInputBorder campo(Color cor, [double largura = 1]) =>
+        OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: cor, width: largura),
         );
 
-    final forma14 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+    final forma14 = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -57,7 +60,10 @@ class Tema {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: escuro ? const Color(0xFF16221C) : const Color(0xFFF8FAF9),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
         border: campo(borda),
         enabledBorder: campo(borda),
         focusedBorder: campo(esquema.primary, 2),
@@ -95,17 +101,24 @@ class Tema {
         backgroundColor: esquema.surface,
         surfaceTintColor: Colors.transparent,
         indicatorColor: esquema.primaryContainer,
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        labelTextStyle: WidgetStateProperty.resolveWith((estados) => TextStyle(
-              fontSize: 12,
-              fontWeight:
-                  estados.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-            )),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (estados) => TextStyle(
+            fontSize: 12,
+            fontWeight: estados.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+          ),
+        ),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: esquema.surface,
         indicatorColor: esquema.primaryContainer,
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 2,
@@ -143,15 +156,22 @@ class Tema {
 extension CoresFinanceiras on BuildContext {
   bool get _escuro => Theme.of(this).brightness == Brightness.dark;
 
-  Color get corReceita => _escuro ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
-  Color get corDespesa => _escuro ? const Color(0xFFF87171) : const Color(0xFFDC2626);
-  Color get corPendente => _escuro ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
+  Color get corReceita =>
+      _escuro ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+  Color get corDespesa =>
+      _escuro ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+  Color get corPendente =>
+      _escuro ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
   Color get corSuave => Theme.of(this).colorScheme.onSurfaceVariant;
 }
 
 /// Faixa em degradê usada nos destaques (Início e Lançamentos).
 class FaixaDestaque extends StatelessWidget {
-  const FaixaDestaque({super.key, required this.child, this.padding = const EdgeInsets.all(20)});
+  const FaixaDestaque({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+  });
   final Widget child;
   final EdgeInsetsGeometry padding;
 

@@ -3,7 +3,18 @@ import 'package:sqflite/sqflite.dart';
 import '../models.dart';
 
 const _mesesAbrev = [
-  'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
 ];
 
 class _Linha {
@@ -27,13 +38,16 @@ class RelatorioServico {
     final inicioHistorico = DateTime(ano, mes - 5, 1);
 
     final cats = {
-      for (final c in (await db.query('categorias')).map(Categoria.deMapa)) c.id!: c
+      for (final c in (await db.query('categorias')).map(Categoria.deMapa))
+        c.id!: c,
     };
 
     Future<List<_Linha>> carregar(DateTime de) async {
-      final r = await db.query('lancamentos',
-          where: 'data >= ? AND data < ? AND categoria_id IS NOT NULL AND tipo <> 3',
-          whereArgs: [formatarDataIso(de), formatarDataIso(fim)]);
+      final r = await db.query(
+        'lancamentos',
+        where: 'data >= ? AND data < ? AND categoria_id IS NOT NULL',
+        whereArgs: [formatarDataIso(de), formatarDataIso(fim)],
+      );
       final linhas = <_Linha>[];
       for (final m in r) {
         final l = Lancamento.deMapa(m);
@@ -50,9 +64,11 @@ class RelatorioServico {
     final historico = await carregar(inicioHistorico);
 
     bool ehDespesa(_Linha x) =>
-        x.l.tipo == TipoLancamento.despesa && x.cat.tipo == TipoCategoria.despesa;
+        x.l.tipo == TipoLancamento.despesa &&
+        x.cat.tipo == TipoCategoria.despesa;
     bool ehReceita(_Linha x) =>
-        x.l.tipo == TipoLancamento.receita && x.cat.tipo == TipoCategoria.receita;
+        x.l.tipo == TipoLancamento.receita &&
+        x.cat.tipo == TipoCategoria.receita;
 
     final despesasMes = doMes.where(ehDespesa).toList();
     final receitasMes = doMes.where(ehReceita).toList();
@@ -64,10 +80,18 @@ class RelatorioServico {
       receitas: _agrupar(receitasMes, totalReceitas),
       totalDespesas: totalDespesas,
       totalReceitas: totalReceitas,
-      evolucaoDespesas:
-          _evolucao(despesasMes, historico.where(ehDespesa).toList(), inicio, fim),
-      evolucaoReceitas:
-          _evolucao(receitasMes, historico.where(ehReceita).toList(), inicio, fim),
+      evolucaoDespesas: _evolucao(
+        despesasMes,
+        historico.where(ehDespesa).toList(),
+        inicio,
+        fim,
+      ),
+      evolucaoReceitas: _evolucao(
+        receitasMes,
+        historico.where(ehReceita).toList(),
+        inicio,
+        fim,
+      ),
     );
   }
 
@@ -75,7 +99,8 @@ class RelatorioServico {
     if (f.subCategoriaId != null) {
       if (x.l.categoriaId != f.subCategoriaId) return false;
     } else if (f.categoriaPaiId != null) {
-      if (x.l.categoriaId != f.categoriaPaiId && x.cat.paiId != f.categoriaPaiId) {
+      if (x.l.categoriaId != f.categoriaPaiId &&
+          x.cat.paiId != f.categoriaPaiId) {
         return false;
       }
     }
@@ -111,14 +136,16 @@ class RelatorioServico {
 
     final diretos = linhas.where((x) => x.l.categoriaId == pai.id).toList();
     if (diretos.isNotEmpty) {
-      subItens.add(RelSubItem(
-        nome: '${pai.nome} (categoria pai)',
-        icone: pai.icone,
-        cor: pai.cor,
-        valor: diretos.fold(0, (a, x) => a + x.l.valor),
-        ehCategoriaPai: true,
-        lancamentos: _mapear(diretos),
-      ));
+      subItens.add(
+        RelSubItem(
+          nome: '${pai.nome} (categoria pai)',
+          icone: pai.icone,
+          cor: pai.cor,
+          valor: diretos.fold(0, (a, x) => a + x.l.valor),
+          ehCategoriaPai: true,
+          lancamentos: _mapear(diretos),
+        ),
+      );
     }
 
     final porSub = <int, List<_Linha>>{};
@@ -126,29 +153,35 @@ class RelatorioServico {
       porSub.putIfAbsent(x.cat.id!, () => []).add(x);
     }
     final ordenadas = porSub.values.toList()
-      ..sort((a, b) => b
-          .fold(0, (s, x) => s + x.l.valor)
-          .compareTo(a.fold(0, (s, x) => s + x.l.valor)));
+      ..sort(
+        (a, b) => b
+            .fold(0, (s, x) => s + x.l.valor)
+            .compareTo(a.fold(0, (s, x) => s + x.l.valor)),
+      );
     for (final grupo in ordenadas) {
-      subItens.add(RelSubItem(
-        id: grupo.first.cat.id,
-        nome: grupo.first.cat.nome,
-        icone: pai.icone,
-        cor: pai.cor,
-        valor: grupo.fold(0, (a, x) => a + x.l.valor),
-        lancamentos: _mapear(grupo),
-      ));
+      subItens.add(
+        RelSubItem(
+          id: grupo.first.cat.id,
+          nome: grupo.first.cat.nome,
+          icone: pai.icone,
+          cor: pai.cor,
+          valor: grupo.fold(0, (a, x) => a + x.l.valor),
+          lancamentos: _mapear(grupo),
+        ),
+      );
     }
 
     if (subItens.isEmpty) {
-      subItens.add(RelSubItem(
-        nome: pai.nome,
-        icone: pai.icone,
-        cor: pai.cor,
-        valor: valorTotal,
-        ehCategoriaPai: true,
-        lancamentos: _mapear(linhas),
-      ));
+      subItens.add(
+        RelSubItem(
+          nome: pai.nome,
+          icone: pai.icone,
+          cor: pai.cor,
+          valor: valorTotal,
+          ehCategoriaPai: true,
+          lancamentos: _mapear(linhas),
+        ),
+      );
     }
 
     return RelCategoria(
@@ -157,26 +190,35 @@ class RelatorioServico {
       icone: pai.icone,
       cor: pai.cor,
       valor: valorTotal,
-      percentual: totalGeral > 0 ? (valorTotal / totalGeral * 10000).round() / 100 : 0,
+      percentual: totalGeral > 0
+          ? (valorTotal / totalGeral * 10000).round() / 100
+          : 0,
       subItens: subItens,
     );
   }
 
   RelEvolucao _evolucao(
-          List<_Linha> doMes, List<_Linha> historico, DateTime inicio, DateTime fim) =>
-      RelEvolucao(
-        _diario(doMes, inicio, fim),
-        _semanal(doMes, inicio, fim),
-        _mensal(historico, inicio),
-      );
+    List<_Linha> doMes,
+    List<_Linha> historico,
+    DateTime inicio,
+    DateTime fim,
+  ) => RelEvolucao(
+    _diario(doMes, inicio, fim),
+    _semanal(doMes, inicio, fim),
+    _mensal(historico, inicio),
+  );
 
   RelGrafico _diario(List<_Linha> linhas, DateTime inicio, DateTime fim) {
     final dias = fim.difference(inicio).inDays;
-    final labels = [for (var i = 1; i <= dias; i++) i.toString().padLeft(2, '0')];
+    final labels = [
+      for (var i = 1; i <= dias; i++) i.toString().padLeft(2, '0'),
+    ];
     return _porBuckets(linhas, labels, (x) {
-      final i = DateTime(x.l.data.year, x.l.data.month, x.l.data.day)
-          .difference(inicio)
-          .inDays;
+      final i = DateTime(
+        x.l.data.year,
+        x.l.data.month,
+        x.l.data.day,
+      ).difference(inicio).inDays;
       return i >= 0 && i < dias ? i : -1;
     });
   }
@@ -195,11 +237,12 @@ class RelatorioServico {
       for (var i = 0; i < semanas.length; i++)
         semanas.length <= 4
             ? '${dd(semanas[i].$1)}-${dd(semanas[i].$2.subtract(const Duration(days: 1)))}'
-            : 'S${i + 1}'
+            : 'S${i + 1}',
     ];
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < semanas.length; i++) {
-        if (!x.l.data.isBefore(semanas[i].$1) && x.l.data.isBefore(semanas[i].$2)) {
+        if (!x.l.data.isBefore(semanas[i].$1) &&
+            x.l.data.isBefore(semanas[i].$2)) {
           return i;
         }
       }
@@ -208,18 +251,26 @@ class RelatorioServico {
   }
 
   RelGrafico _mensal(List<_Linha> linhas, DateTime ref) {
-    final meses = [for (var i = 0; i < 6; i++) DateTime(ref.year, ref.month - 5 + i, 1)];
+    final meses = [
+      for (var i = 0; i < 6; i++) DateTime(ref.year, ref.month - 5 + i, 1),
+    ];
     final labels = meses.map((m) => _mesesAbrev[m.month - 1]).toList();
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < meses.length; i++) {
-        if (x.l.data.year == meses[i].year && x.l.data.month == meses[i].month) return i;
+        if (x.l.data.year == meses[i].year &&
+            x.l.data.month == meses[i].month) {
+          return i;
+        }
       }
       return -1;
     });
   }
 
   RelGrafico _porBuckets(
-      List<_Linha> linhas, List<String> labels, int Function(_Linha) indice) {
+    List<_Linha> linhas,
+    List<String> labels,
+    int Function(_Linha) indice,
+  ) {
     if (labels.isEmpty) return RelGrafico([], []);
 
     final porPai = <int, List<_Linha>>{};
@@ -227,9 +278,11 @@ class RelatorioServico {
       porPai.putIfAbsent(x.paiId, () => []).add(x);
     }
     final top = porPai.values.toList()
-      ..sort((a, b) => b
-          .fold(0, (s, x) => s + x.l.valor)
-          .compareTo(a.fold(0, (s, x) => s + x.l.valor)));
+      ..sort(
+        (a, b) => b
+            .fold(0, (s, x) => s + x.l.valor)
+            .compareTo(a.fold(0, (s, x) => s + x.l.valor)),
+      );
 
     final series = top.take(8).map((grupo) {
       final valores = List<int>.filled(labels.length, 0);

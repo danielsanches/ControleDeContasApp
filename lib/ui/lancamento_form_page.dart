@@ -49,7 +49,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
   bool _fixa = false;
   bool _parcelado = false;
   String? _origem; // chave de _Fonte
-  String? _destino;
   int? _categoriaId;
 
   List<_Fonte> _fontes = [];
@@ -90,9 +89,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
       _origem = e.cartaoId != null
           ? 'cartao:${e.cartaoId}'
           : (e.contaId != null ? 'conta:${e.contaId}' : null);
-      _destino = e.cartaoDestinoId != null
-          ? 'cartao:${e.cartaoDestinoId}'
-          : (e.contaDestinoId != null ? 'conta:${e.contaDestinoId}' : null);
     } else if (_tipo == TipoLancamento.despesa) {
       final (contaId, cartaoId) = await app.repo.formaPagamentoDespesaPreferida();
       _origem = cartaoId != null
@@ -104,7 +100,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     if (mounted) setState(() => _pronto = true);
   }
 
-  /// Receita só entra em conta; despesa e transferência aceitam cartão.
+  /// Receita só entra em conta; despesa aceita também cartão.
   List<_Fonte> get _fontesOrigem => _tipo == TipoLancamento.receita
       ? _fontes.where((f) => !f.ehCartao).toList()
       : _fontes;
@@ -142,7 +138,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     if (!_chave.currentState!.validate()) return;
 
     final origem = _achar(_origem);
-    final destino = _achar(_destino);
     final l = widget.existente?.copiar() ?? Lancamento();
     l
       ..descricao = _descricao.text.trim()
@@ -151,12 +146,10 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
       ..tipo = _tipo
       ..contaId = origem?.contaId
       ..cartaoId = origem?.cartaoId
-      ..categoriaId = _tipo == TipoLancamento.transferencia ? null : _categoriaId
-      ..contaDestinoId = _tipo == TipoLancamento.transferencia ? destino?.contaId : null
-      ..cartaoDestinoId = _tipo == TipoLancamento.transferencia ? destino?.cartaoId : null
+      ..categoriaId = _categoriaId
       ..observacao = _observacao.text.trim().isEmpty ? null : _observacao.text.trim()
       ..confirmado = _confirmado
-      ..despesaFixa = _tipo != TipoLancamento.transferencia && _fixa
+      ..despesaFixa = _fixa
       ..parcelas = _edicao
           ? widget.existente!.parcelas
           : ((_parcelado && !_fixa) ? int.tryParse(_parcelas.text) : null);
@@ -185,7 +178,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
   @override
   Widget build(BuildContext context) {
     final titulo = '${_edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';
-    final ehTransferencia = _tipo == TipoLancamento.transferencia;
 
     return Scaffold(
       appBar: AppBar(title: Text(titulo)),
@@ -247,7 +239,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                       labelText: switch (_tipo) {
                         TipoLancamento.despesa => 'Pago com',
                         TipoLancamento.receita => 'Conta',
-                        TipoLancamento.transferencia => 'Origem',
                       },
                       border: const OutlineInputBorder(),
                     ),
@@ -266,36 +257,23 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                     onChanged: (v) => setState(() => _origem = v),
                     validator: (v) => v == null ? 'Selecione uma opção' : null,
                   ),
-                  if (ehTransferencia) ...[
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      initialValue: _fontes.any((f) => f.chave == _destino) ? _destino : null,
-                      decoration: const InputDecoration(
-                          labelText: 'Destino', border: OutlineInputBorder()),
-                      items: [
-                        for (final f in _fontes)
-                          DropdownMenuItem(value: f.chave, child: Text(f.nome)),
-                      ],
-                      onChanged: (v) => setState(() => _destino = v),
-                      validator: (v) => v == null ? 'Informe a conta ou cartão de destino' : null,
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<int?>(
-                      initialValue: _categoriasDoTipo.any((c) => c.id == _categoriaId) ? _categoriaId : null,
-                      decoration: const InputDecoration(
-                          labelText: 'Categoria', border: OutlineInputBorder()),
-                      items: [
-                        const DropdownMenuItem<int?>(value: null, child: Text('Sem categoria')),
-                        for (final c in _categoriasDoTipo)
-                          DropdownMenuItem<int?>(
-                            value: c.id,
-                            child: Text(c.paiId == null ? c.nome : '    ${c.nome}'),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() => _categoriaId = v),
-                    ),
-                  ],
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<int?>(
+                    initialValue: _categoriasDoTipo.any((c) => c.id == _categoriaId)
+                        ? _categoriaId
+                        : null,
+                    decoration: const InputDecoration(
+                        labelText: 'Categoria', border: OutlineInputBorder()),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Sem categoria')),
+                      for (final c in _categoriasDoTipo)
+                        DropdownMenuItem<int?>(
+                          value: c.id,
+                          child: Text(c.paiId == null ? c.nome : '    ${c.nome}'),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _categoriaId = v),
+                  ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _observacao,
@@ -303,7 +281,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                     decoration: const InputDecoration(
                         labelText: 'Observação', border: OutlineInputBorder()),
                   ),
-                  if (!ehTransferencia) ...[
+                  ...[
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(_tipo == TipoLancamento.receita ? 'Recebido' : 'Pago'),

@@ -23,20 +23,27 @@ class Banco {
     final existente = _db;
     if (existente != null) return existente;
 
-    final caminho = kIsWeb ? 'contas.db' : p.join(await getDatabasesPath(), 'contas.db');
+    final caminho = kIsWeb
+        ? 'contas.db'
+        : p.join(await getDatabasesPath(), 'contas.db');
     final db = await openDatabase(
       caminho,
-      version: 2,
+      version: 3,
       onCreate: (db, _) async {
         await criarEsquema(db);
         await semearPadrao(db, 'Usuário');
       },
-      onUpgrade: (db, anterior, _) async {
-        if (anterior < 2) await _criarPreferencias(db);
-      },
+      onUpgrade: (db, anterior, _) => migrar(db, anterior),
     );
     _db = db;
     return db;
+  }
+
+  /// Passos de atualização de versões antigas do banco.
+  static Future<void> migrar(Database db, int anterior) async {
+    if (anterior < 2) await _criarPreferencias(db);
+    // v3: a função "transferência" foi removida do app.
+    if (anterior < 3) await db.delete('lancamentos', where: 'tipo = 3');
   }
 
   /// Usa um banco já aberto (testes).
@@ -92,8 +99,6 @@ class Banco {
         conta_id INTEGER,
         cartao_id INTEGER,
         categoria_id INTEGER,
-        conta_destino_id INTEGER,
-        cartao_destino_id INTEGER,
         observacao TEXT,
         confirmado INTEGER NOT NULL DEFAULT 1,
         despesa_fixa INTEGER NOT NULL DEFAULT 0,
@@ -119,24 +124,34 @@ class Banco {
     for (final (nomeCat, icone, cor) in despesas) {
       await db.insert(
         'categorias',
-        Categoria(nome: nomeCat, tipo: TipoCategoria.despesa, icone: icone, cor: cor, ehPadrao: true)
-            .paraMapa(),
+        Categoria(
+          nome: nomeCat,
+          tipo: TipoCategoria.despesa,
+          icone: icone,
+          cor: cor,
+          ehPadrao: true,
+        ).paraMapa(),
       );
     }
     await db.insert(
       'categorias',
-      Categoria(nome: 'Salário', tipo: TipoCategoria.receita, icone: 'bi-star', cor: '#14b8a6', ehPadrao: true)
-          .paraMapa(),
+      Categoria(
+        nome: 'Salário',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-star',
+        cor: '#14b8a6',
+        ehPadrao: true,
+      ).paraMapa(),
     );
     await db.insert(
       'categorias',
       Categoria(
-              nome: 'Outras receitas',
-              tipo: TipoCategoria.receita,
-              icone: 'bi-chat-dots',
-              cor: '#14b8a6',
-              ehPadrao: true)
-          .paraMapa(),
+        nome: 'Outras receitas',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-chat-dots',
+        cor: '#14b8a6',
+        ehPadrao: true,
+      ).paraMapa(),
     );
   }
 }

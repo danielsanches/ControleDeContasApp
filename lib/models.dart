@@ -1,7 +1,6 @@
 enum TipoLancamento {
   despesa(1, 'Despesa'),
-  receita(2, 'Receita'),
-  transferencia(3, 'Transferência');
+  receita(2, 'Receita');
 
   const TipoLancamento(this.valor, this.nome);
   final int valor;
@@ -12,10 +11,9 @@ enum TipoLancamento {
 
   /// Nome usado no JSON de backup (igual ao enum do sistema web).
   String get nomeBackup => switch (this) {
-        TipoLancamento.despesa => 'Despesa',
-        TipoLancamento.receita => 'Receita',
-        TipoLancamento.transferencia => 'Transferencia',
-      };
+    TipoLancamento.despesa => 'Despesa',
+    TipoLancamento.receita => 'Receita',
+  };
 
   static TipoLancamento deNomeBackup(String n) =>
       TipoLancamento.values.firstWhere((t) => t.nomeBackup == n);
@@ -43,45 +41,55 @@ class Usuario {
 }
 
 class Conta {
-  Conta({this.id, required this.nome, this.saldoInicial = 0, this.arquivada = false});
+  Conta({
+    this.id,
+    required this.nome,
+    this.saldoInicial = 0,
+    this.arquivada = false,
+  });
   int? id;
   String nome;
   int saldoInicial; // centavos
   bool arquivada;
 
   factory Conta.deMapa(Map<String, Object?> m) => Conta(
-        id: m['id'] as int,
-        nome: m['nome'] as String,
-        saldoInicial: m['saldo_inicial'] as int,
-        arquivada: m['arquivada'] == 1,
-      );
+    id: m['id'] as int,
+    nome: m['nome'] as String,
+    saldoInicial: m['saldo_inicial'] as int,
+    arquivada: m['arquivada'] == 1,
+  );
 
   Map<String, Object?> paraMapa() => {
-        'nome': nome,
-        'saldo_inicial': saldoInicial,
-        'arquivada': arquivada ? 1 : 0,
-      };
+    'nome': nome,
+    'saldo_inicial': saldoInicial,
+    'arquivada': arquivada ? 1 : 0,
+  };
 }
 
 class Cartao {
-  Cartao({this.id, required this.nome, this.cor = '#f97316', this.arquivado = false});
+  Cartao({
+    this.id,
+    required this.nome,
+    this.cor = '#f97316',
+    this.arquivado = false,
+  });
   int? id;
   String nome;
   String cor;
   bool arquivado;
 
   factory Cartao.deMapa(Map<String, Object?> m) => Cartao(
-        id: m['id'] as int,
-        nome: m['nome'] as String,
-        cor: m['cor'] as String,
-        arquivado: m['arquivado'] == 1,
-      );
+    id: m['id'] as int,
+    nome: m['nome'] as String,
+    cor: m['cor'] as String,
+    arquivado: m['arquivado'] == 1,
+  );
 
   Map<String, Object?> paraMapa() => {
-        'nome': nome,
-        'cor': cor,
-        'arquivado': arquivado ? 1 : 0,
-      };
+    'nome': nome,
+    'cor': cor,
+    'arquivado': arquivado ? 1 : 0,
+  };
 }
 
 class Categoria {
@@ -106,25 +114,25 @@ class Categoria {
   List<Categoria> subcategorias = [];
 
   factory Categoria.deMapa(Map<String, Object?> m) => Categoria(
-        id: m['id'] as int,
-        nome: m['nome'] as String,
-        tipo: TipoCategoria.deValor(m['tipo'] as int),
-        icone: m['icone'] as String,
-        cor: m['cor'] as String,
-        paiId: m['pai_id'] as int?,
-        arquivada: m['arquivada'] == 1,
-        ehPadrao: m['eh_padrao'] == 1,
-      );
+    id: m['id'] as int,
+    nome: m['nome'] as String,
+    tipo: TipoCategoria.deValor(m['tipo'] as int),
+    icone: m['icone'] as String,
+    cor: m['cor'] as String,
+    paiId: m['pai_id'] as int?,
+    arquivada: m['arquivada'] == 1,
+    ehPadrao: m['eh_padrao'] == 1,
+  );
 
   Map<String, Object?> paraMapa() => {
-        'nome': nome,
-        'tipo': tipo.valor,
-        'icone': icone,
-        'cor': cor,
-        'pai_id': paiId,
-        'arquivada': arquivada ? 1 : 0,
-        'eh_padrao': ehPadrao ? 1 : 0,
-      };
+    'nome': nome,
+    'tipo': tipo.valor,
+    'icone': icone,
+    'cor': cor,
+    'pai_id': paiId,
+    'arquivada': arquivada ? 1 : 0,
+    'eh_padrao': ehPadrao ? 1 : 0,
+  };
 }
 
 class Lancamento {
@@ -137,8 +145,6 @@ class Lancamento {
     this.contaId,
     this.cartaoId,
     this.categoriaId,
-    this.contaDestinoId,
-    this.cartaoDestinoId,
     this.observacao,
     this.confirmado = true,
     this.despesaFixa = false,
@@ -153,62 +159,54 @@ class Lancamento {
   int? contaId;
   int? cartaoId;
   int? categoriaId;
-  int? contaDestinoId;
-  int? cartaoDestinoId;
   String? observacao;
   bool confirmado;
   bool despesaFixa;
   int? parcelas;
 
   Lancamento copiar() => Lancamento(
-        id: id,
-        descricao: descricao,
-        valor: valor,
-        data: data,
-        tipo: tipo,
-        contaId: contaId,
-        cartaoId: cartaoId,
-        categoriaId: categoriaId,
-        contaDestinoId: contaDestinoId,
-        cartaoDestinoId: cartaoDestinoId,
-        observacao: observacao,
-        confirmado: confirmado,
-        despesaFixa: despesaFixa,
-        parcelas: parcelas,
-      );
+    id: id,
+    descricao: descricao,
+    valor: valor,
+    data: data,
+    tipo: tipo,
+    contaId: contaId,
+    cartaoId: cartaoId,
+    categoriaId: categoriaId,
+    observacao: observacao,
+    confirmado: confirmado,
+    despesaFixa: despesaFixa,
+    parcelas: parcelas,
+  );
 
   factory Lancamento.deMapa(Map<String, Object?> m) => Lancamento(
-        id: m['id'] as int,
-        descricao: m['descricao'] as String,
-        valor: m['valor'] as int,
-        data: DateTime.parse(m['data'] as String),
-        tipo: TipoLancamento.deValor(m['tipo'] as int),
-        contaId: m['conta_id'] as int?,
-        cartaoId: m['cartao_id'] as int?,
-        categoriaId: m['categoria_id'] as int?,
-        contaDestinoId: m['conta_destino_id'] as int?,
-        cartaoDestinoId: m['cartao_destino_id'] as int?,
-        observacao: m['observacao'] as String?,
-        confirmado: m['confirmado'] == 1,
-        despesaFixa: m['despesa_fixa'] == 1,
-        parcelas: m['parcelas'] as int?,
-      );
+    id: m['id'] as int,
+    descricao: m['descricao'] as String,
+    valor: m['valor'] as int,
+    data: DateTime.parse(m['data'] as String),
+    tipo: TipoLancamento.deValor(m['tipo'] as int),
+    contaId: m['conta_id'] as int?,
+    cartaoId: m['cartao_id'] as int?,
+    categoriaId: m['categoria_id'] as int?,
+    observacao: m['observacao'] as String?,
+    confirmado: m['confirmado'] == 1,
+    despesaFixa: m['despesa_fixa'] == 1,
+    parcelas: m['parcelas'] as int?,
+  );
 
   Map<String, Object?> paraMapa() => {
-        'descricao': descricao,
-        'valor': valor,
-        'data': formatarDataIso(data),
-        'tipo': tipo.valor,
-        'conta_id': contaId,
-        'cartao_id': cartaoId,
-        'categoria_id': categoriaId,
-        'conta_destino_id': contaDestinoId,
-        'cartao_destino_id': cartaoDestinoId,
-        'observacao': observacao,
-        'confirmado': confirmado ? 1 : 0,
-        'despesa_fixa': despesaFixa ? 1 : 0,
-        'parcelas': parcelas,
-      };
+    'descricao': descricao,
+    'valor': valor,
+    'data': formatarDataIso(data),
+    'tipo': tipo.valor,
+    'conta_id': contaId,
+    'cartao_id': cartaoId,
+    'categoria_id': categoriaId,
+    'observacao': observacao,
+    'confirmado': confirmado ? 1 : 0,
+    'despesa_fixa': despesaFixa ? 1 : 0,
+    'parcelas': parcelas,
+  };
 }
 
 String formatarDataIso(DateTime d) =>
@@ -221,14 +219,12 @@ class LancamentoItem {
     required this.icone,
     required this.cor,
     this.contaNome,
-    this.destinoNome,
     this.subDescricao,
   });
   final Lancamento lancamento;
   final String icone;
   final String cor;
   final String? contaNome;
-  final String? destinoNome;
   final String? subDescricao;
 }
 
@@ -323,7 +319,12 @@ class RelEvolucao {
 }
 
 class RelFiltros {
-  RelFiltros({this.categoriaPaiId, this.subCategoriaId, this.cartaoId, this.confirmado});
+  RelFiltros({
+    this.categoriaPaiId,
+    this.subCategoriaId,
+    this.cartaoId,
+    this.confirmado,
+  });
   int? categoriaPaiId;
   int? subCategoriaId;
   int? cartaoId;

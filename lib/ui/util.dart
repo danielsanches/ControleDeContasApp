@@ -10,8 +10,18 @@ String formatarData(DateTime d) => _data.format(d);
 
 String nomeMes(int mes) {
   const nomes = [
-    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
   ];
   return nomes[mes - 1];
 }
@@ -25,9 +35,22 @@ String hexDe(Color c) =>
     '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
 const coresDisponiveis = [
-  '#ec4899', '#f43f5e', '#ef4444', '#f97316', '#eab308', '#84cc16',
-  '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#1e40af', '#6366f1',
-  '#7c3aed', '#8b5cf6', '#a855f7', '#64748b'
+  '#ec4899',
+  '#f43f5e',
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#84cc16',
+  '#22c55e',
+  '#14b8a6',
+  '#06b6d4',
+  '#3b82f6',
+  '#1e40af',
+  '#6366f1',
+  '#7c3aed',
+  '#8b5cf6',
+  '#a855f7',
+  '#64748b',
 ];
 
 const _icones = <String, IconData>{
@@ -108,14 +131,19 @@ const _icones = <String, IconData>{
 };
 
 /// Nomes de ícone no padrão do sistema web (Bootstrap Icons), na ordem do seletor.
-List<String> get nomesIcones => _icones.keys.where((k) => k != 'bi-cash-stack' && k != 'bi-arrow-left-right').toList();
+List<String> get nomesIcones => _icones.keys
+    .where((k) => k != 'bi-cash-stack' && k != 'bi-arrow-left-right')
+    .toList();
 
 IconData iconeDe(String nome) => _icones[nome] ?? Icons.sell_outlined;
 
 /// Campo de valor em moeda: os dígitos digitados entram pela direita (centavos).
 class MoedaFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(TextEditingValue antigo, TextEditingValue novo) {
+  TextEditingValue formatEditUpdate(
+    TextEditingValue antigo,
+    TextEditingValue novo,
+  ) {
     final digitos = novo.text.replaceAll(RegExp(r'\D'), '');
     final centavos = digitos.isEmpty ? 0 : int.parse(digitos);
     final texto = NumberFormat.decimalPatternDigits(
@@ -130,9 +158,9 @@ class MoedaFormatter extends TextInputFormatter {
 }
 
 String textoMoedaDe(int centavos) => NumberFormat.decimalPatternDigits(
-      locale: 'pt_BR',
-      decimalDigits: 2,
-    ).format(centavos / 100);
+  locale: 'pt_BR',
+  decimalDigits: 2,
+).format(centavos / 100);
 
 int centavosDe(String texto) {
   final d = texto.replaceAll(RegExp(r'\D'), '');
@@ -142,22 +170,34 @@ int centavosDe(String texto) {
 void mostrarMensagem(BuildContext context, String texto, {bool erro = false}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(texto),
-      backgroundColor: erro ? Colors.red.shade700 : null,
-    ));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(texto),
+        backgroundColor: erro ? Colors.red.shade700 : null,
+      ),
+    );
 }
 
-Future<bool> confirmar(BuildContext context, String titulo, String mensagem,
-    {String acao = 'Confirmar'}) async {
+Future<bool> confirmar(
+  BuildContext context,
+  String titulo,
+  String mensagem, {
+  String acao = 'Confirmar',
+}) async {
   final r = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: Text(titulo),
       content: Text(mensagem),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(acao)),
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, true),
+          child: Text(acao),
+        ),
       ],
     ),
   );

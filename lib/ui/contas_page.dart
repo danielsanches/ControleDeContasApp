@@ -14,7 +14,8 @@ class ContasPage extends StatefulWidget {
   State<ContasPage> createState() => _ContasPageState();
 }
 
-class _ContasPageState extends State<ContasPage> with RecarregaAoMudar<ContasPage> {
+class _ContasPageState extends State<ContasPage>
+    with RecarregaAoMudar<ContasPage> {
   List<Conta> _contas = [];
   Set<int> _excluiveis = {};
 
@@ -32,7 +33,9 @@ class _ContasPageState extends State<ContasPage> with RecarregaAoMudar<ContasPag
 
   Future<void> _editar([Conta? conta]) async {
     final nome = TextEditingController(text: conta?.nome ?? '');
-    final saldo = TextEditingController(text: textoMoedaDe(conta?.saldoInicial ?? 0));
+    final saldo = TextEditingController(
+      text: textoMoedaDe(conta?.saldoInicial ?? 0),
+    );
     final chave = GlobalKey<FormState>();
 
     final ok = await showDialog<bool>(
@@ -41,23 +44,36 @@ class _ContasPageState extends State<ContasPage> with RecarregaAoMudar<ContasPag
         title: Text(conta == null ? 'Nova conta' : 'Editar conta'),
         content: Form(
           key: chave,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(
-              controller: nome,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Nome'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
-            ),
-            TextFormField(
-              controller: saldo,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, MoedaFormatter()],
-              decoration: const InputDecoration(labelText: 'Saldo inicial', prefixText: r'R$ '),
-            ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: nome,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Nome'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
+              ),
+              TextFormField(
+                controller: saldo,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  MoedaFormatter(),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'Saldo inicial',
+                  prefixText: r'R$ ',
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
           FilledButton(
             onPressed: () {
               if (chave.currentState!.validate()) Navigator.pop(c, true);
@@ -69,16 +85,23 @@ class _ContasPageState extends State<ContasPage> with RecarregaAoMudar<ContasPag
     );
     if (ok != true) return;
 
-    await app.repo.salvarConta(Conta(
-      id: conta?.id,
-      nome: nome.text.trim(),
-      saldoInicial: centavosDe(saldo.text),
-    ));
+    await app.repo.salvarConta(
+      Conta(
+        id: conta?.id,
+        nome: nome.text.trim(),
+        saldoInicial: centavosDe(saldo.text),
+      ),
+    );
     app.notificar();
   }
 
   Future<void> _excluir(Conta c) async {
-    if (!await confirmar(context, 'Excluir conta', 'Excluir "${c.nome}"?', acao: 'Excluir')) {
+    if (!await confirmar(
+      context,
+      'Excluir conta',
+      'Excluir "${c.nome}"?',
+      acao: 'Excluir',
+    )) {
       return;
     }
     try {
@@ -94,34 +117,46 @@ class _ContasPageState extends State<ContasPage> with RecarregaAoMudar<ContasPag
     return Scaffold(
       appBar: AppBar(title: const Text('Contas')),
       floatingActionButton: FloatingActionButton(
-          onPressed: () => _editar(), child: const Icon(Icons.add)),
-      body: ListView(children: [
-        for (final c in _contas)
-          ListTile(
-            leading: const Icon(Icons.account_balance_wallet_outlined),
-            title: Text(c.nome,
-                style: c.arquivada ? const TextStyle(color: Colors.grey) : null),
-            subtitle: Text(
-                'Saldo inicial ${formatarMoeda(c.saldoInicial)}${c.arquivada ? ' • Arquivada' : ''}'),
-            onTap: () => _editar(c),
-            trailing: PopupMenuButton<String>(
-              onSelected: (v) async {
-                if (v == 'arquivar') {
-                  await app.repo.definirContaArquivada(c.id!, !c.arquivada);
-                  app.notificar();
-                } else if (v == 'excluir') {
-                  await _excluir(c);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                    value: 'arquivar', child: Text(c.arquivada ? 'Reativar' : 'Arquivar')),
-                if (_excluiveis.contains(c.id))
-                  const PopupMenuItem(value: 'excluir', child: Text('Excluir')),
-              ],
+        onPressed: () => _editar(),
+        child: const Icon(Icons.add),
+      ),
+      body: ListView(
+        children: [
+          for (final c in _contas)
+            ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: Text(
+                c.nome,
+                style: c.arquivada ? const TextStyle(color: Colors.grey) : null,
+              ),
+              subtitle: Text(
+                'Saldo inicial ${formatarMoeda(c.saldoInicial)}${c.arquivada ? ' • Arquivada' : ''}',
+              ),
+              onTap: () => _editar(c),
+              trailing: PopupMenuButton<String>(
+                onSelected: (v) async {
+                  if (v == 'arquivar') {
+                    await app.repo.definirContaArquivada(c.id!, !c.arquivada);
+                    app.notificar();
+                  } else if (v == 'excluir') {
+                    await _excluir(c);
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'arquivar',
+                    child: Text(c.arquivada ? 'Reativar' : 'Arquivar'),
+                  ),
+                  if (_excluiveis.contains(c.id))
+                    const PopupMenuItem(
+                      value: 'excluir',
+                      child: Text('Excluir'),
+                    ),
+                ],
+              ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }

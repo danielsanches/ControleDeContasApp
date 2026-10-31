@@ -39,13 +39,15 @@ void main() {
   test('parcelamento: última parcela absorve o arredondamento', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
-    await repo.salvarLancamento(Lancamento(
-      descricao: 'Geladeira',
-      valor: 10000, // R$ 100,00 em 3x
-      data: DateTime(2026, 1, 31),
-      contaId: conta.id,
-      parcelas: 3,
-    ));
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Geladeira',
+        valor: 10000, // R$ 100,00 em 3x
+        data: DateTime(2026, 1, 31),
+        contaId: conta.id,
+        parcelas: 3,
+      ),
+    );
 
     final jan = await repo.listarLancamentos(2026, 1, null);
     final fev = await repo.listarLancamentos(2026, 2, null);
@@ -60,13 +62,15 @@ void main() {
   test('despesa fixa cria 24 meses e confirma só o primeiro', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
-    await repo.salvarLancamento(Lancamento(
-      descricao: 'Aluguel',
-      valor: 150000,
-      data: DateTime(2026, 5, 10),
-      contaId: conta.id,
-      despesaFixa: true,
-    ));
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Aluguel',
+        valor: 150000,
+        data: DateTime(2026, 5, 10),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
 
     final maio = await repo.listarLancamentos(2026, 5, null);
     final junho = await repo.listarLancamentos(2026, 6, null);
@@ -79,13 +83,15 @@ void main() {
   test('recorrência fixa é completada em meses além dos 24 criados', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
-    await repo.salvarLancamento(Lancamento(
-      descricao: 'Internet',
-      valor: 9990,
-      data: DateTime(2024, 1, 15),
-      contaId: conta.id,
-      despesaFixa: true,
-    ));
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Internet',
+        valor: 9990,
+        data: DateTime(2024, 1, 15),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
 
     final depois = await repo.listarLancamentos(2027, 1, null);
     expect(depois.itens, hasLength(1));
@@ -96,15 +102,49 @@ void main() {
   test('resumo mensal: saldo anterior, realizado e previsto', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
-    Future<void> add(String d, int v, TipoLancamento t, {bool ok = true, DateTime? data}) =>
-        repo.salvarLancamento(Lancamento(
-            descricao: d, valor: v, tipo: t, data: data, contaId: conta.id, confirmado: ok));
+    Future<void> add(
+      String d,
+      int v,
+      TipoLancamento t, {
+      bool ok = true,
+      DateTime? data,
+    }) => repo.salvarLancamento(
+      Lancamento(
+        descricao: d,
+        valor: v,
+        tipo: t,
+        data: data,
+        contaId: conta.id,
+        confirmado: ok,
+      ),
+    );
 
-    await add('Salário antigo', 100000, TipoLancamento.receita, data: DateTime(2026, 1, 5));
-    await add('Mercado antigo', 20000, TipoLancamento.despesa, data: DateTime(2026, 1, 10));
-    await add('Salário', 500000, TipoLancamento.receita, data: DateTime(2026, 2, 5));
+    await add(
+      'Salário antigo',
+      100000,
+      TipoLancamento.receita,
+      data: DateTime(2026, 1, 5),
+    );
+    await add(
+      'Mercado antigo',
+      20000,
+      TipoLancamento.despesa,
+      data: DateTime(2026, 1, 10),
+    );
+    await add(
+      'Salário',
+      500000,
+      TipoLancamento.receita,
+      data: DateTime(2026, 2, 5),
+    );
     await add('Luz', 30000, TipoLancamento.despesa, data: DateTime(2026, 2, 8));
-    await add('Água pendente', 10000, TipoLancamento.despesa, ok: false, data: DateTime(2026, 2, 9));
+    await add(
+      'Água pendente',
+      10000,
+      TipoLancamento.despesa,
+      ok: false,
+      data: DateTime(2026, 2, 9),
+    );
 
     final r = (await repo.listarLancamentos(2026, 2, null)).resumo;
     expect(r.saldoAnterior, 80000);
@@ -115,24 +155,24 @@ void main() {
     expect(r.previsto, 80000 + 500000 - 40000);
   });
 
-  test('transferência exige destino; filtro busca por categoria', () async {
+  test('filtro busca por categoria', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
-    expect(
-      () => repo.salvarLancamento(Lancamento(
-          tipo: TipoLancamento.transferencia, valor: 100, contaId: conta.id, descricao: 'x')),
-      throwsA(isA<RegraNegocioException>()),
-    );
-
     final cat = (await repo.listarCategorias(TipoCategoria.despesa))
         .firstWhere((c) => c.nome == 'Carro');
-    await repo.salvarLancamento(Lancamento(
+    await repo.salvarLancamento(
+      Lancamento(
         descricao: 'Gasolina',
         valor: 20000,
         data: DateTime(2026, 3, 3),
         contaId: conta.id,
-        categoriaId: cat.id));
-    expect((await repo.listarLancamentos(2026, 3, 'carro')).itens, hasLength(1));
+        categoriaId: cat.id,
+      ),
+    );
+    expect(
+      (await repo.listarLancamentos(2026, 3, 'carro')).itens,
+      hasLength(1),
+    );
     expect((await repo.listarLancamentos(2026, 3, 'xyz')).itens, isEmpty);
   });
 
@@ -140,11 +180,23 @@ void main() {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
     final padrao = (await repo.listarCategorias(TipoCategoria.despesa)).first;
-    expect(() => repo.excluirCategoria(padrao.id!), throwsA(isA<RegraNegocioException>()));
+    expect(
+      () => repo.excluirCategoria(padrao.id!),
+      throwsA(isA<RegraNegocioException>()),
+    );
 
     await repo.salvarLancamento(
-        Lancamento(descricao: 'a', valor: 100, contaId: conta.id, data: DateTime(2026, 1, 1)));
-    expect(() => repo.excluirConta(conta.id!), throwsA(isA<RegraNegocioException>()));
+      Lancamento(
+        descricao: 'a',
+        valor: 100,
+        contaId: conta.id,
+        data: DateTime(2026, 1, 1),
+      ),
+    );
+    expect(
+      () => repo.excluirConta(conta.id!),
+      throwsA(isA<RegraNegocioException>()),
+    );
     expect(await repo.contasExcluiveis(), isEmpty);
   });
 
@@ -153,8 +205,14 @@ void main() {
     final conta = (await repo.listarContas()).first;
     final casa = (await repo.listarCategorias(TipoCategoria.despesa))
         .firstWhere((c) => c.nome == 'Casa');
-    await repo.salvarCategoria(Categoria(
-        nome: 'Reformas', tipo: TipoCategoria.despesa, paiId: casa.id, cor: casa.cor));
+    await repo.salvarCategoria(
+      Categoria(
+        nome: 'Reformas',
+        tipo: TipoCategoria.despesa,
+        paiId: casa.id,
+        cor: casa.cor,
+      ),
+    );
     final reformas = (await repo.listarCategorias(TipoCategoria.despesa))
         .firstWhere((c) => c.id == casa.id)
         .subcategorias
@@ -162,12 +220,15 @@ void main() {
     final carro = (await repo.listarCategorias(TipoCategoria.despesa))
         .firstWhere((c) => c.nome == 'Carro');
 
-    Future<void> d(String nome, int v, int cat) => repo.salvarLancamento(Lancamento(
+    Future<void> d(String nome, int v, int cat) => repo.salvarLancamento(
+      Lancamento(
         descricao: nome,
         valor: v,
         data: DateTime(2026, 4, 10),
         contaId: conta.id,
-        categoriaId: cat));
+        categoriaId: cat,
+      ),
+    );
     await d('Tinta', 30000, reformas.id!);
     await d('Aluguel', 10000, casa.id!);
     await d('Combustível', 60000, carro.id!);
@@ -182,7 +243,11 @@ void main() {
     expect(r.evolucaoDespesas.mensal.labels, hasLength(6));
     expect(r.evolucaoDespesas.diario.labels, hasLength(30));
 
-    final filtrado = await rel.obter(2026, 4, RelFiltros(categoriaPaiId: casa.id));
+    final filtrado = await rel.obter(
+      2026,
+      4,
+      RelFiltros(categoriaPaiId: casa.id),
+    );
     expect(filtrado.totalDespesas, 40000);
   });
 
@@ -190,112 +255,136 @@ void main() {
     final (repo, _, backup) = await novo();
     final conta = (await repo.listarContas()).first;
     final cat = (await repo.listarCategorias(TipoCategoria.despesa)).first;
-    await repo.salvarLancamento(Lancamento(
+    await repo.salvarLancamento(
+      Lancamento(
         descricao: 'Teste',
         valor: 1234,
         data: DateTime(2026, 6, 6),
         contaId: conta.id,
         categoriaId: cat.id,
-        observacao: 'obs'));
+        observacao: 'obs',
+      ),
+    );
 
     final json = await backup.exportar();
-    await repo.excluirLancamento((await repo.listarLancamentos(2026, 6, null)).itens.single.lancamento.id!);
+    await repo.excluirLancamento(
+      (await repo.listarLancamentos(2026, 6, null)).itens.single.lancamento.id!,
+    );
     expect((await repo.listarLancamentos(2026, 6, null)).itens, isEmpty);
 
     await backup.restaurar(json);
-    final l = (await repo.listarLancamentos(2026, 6, null)).itens.single.lancamento;
+    final l = (await repo.listarLancamentos(
+      2026,
+      6,
+      null,
+    )).itens.single.lancamento;
     expect(l.valor, 1234);
     expect(l.observacao, 'obs');
     expect(l.categoriaId, isNotNull);
   });
 
-  test('restaura backup no formato exportado pelo sistema web (.NET)', () async {
-    final (repo, _, backup) = await novo();
-    final webJson = jsonEncode({
-      'versao': 1,
-      'exportadoEm': '2026-10-31T12:00:00Z',
-      'usuario': {'nomeUsuario': 'daniel', 'nomeExibicao': 'Daniel', 'email': 'd@x.com'},
-      'contas': [
-        {'nome': 'Nubank', 'saldoInicial': 1500.5, 'arquivada': false}
-      ],
-      'cartoes': [
-        {'nome': 'Visa', 'corIcone': '#3b82f6', 'arquivado': false}
-      ],
-      'categorias': [
-        {
-          'nome': 'Mercado',
-          'tipo': 'Despesa',
-          'icone': 'bi-cart3',
-          'corIcone': '#22c55e',
-          'categoriaPaiNome': null,
-          'arquivada': false,
-          'ehPadrao': false
+  test(
+    'restaura backup no formato exportado pelo sistema web (.NET)',
+    () async {
+      final (repo, _, backup) = await novo();
+      final webJson = jsonEncode({
+        'versao': 1,
+        'exportadoEm': '2026-10-31T12:00:00Z',
+        'usuario': {
+          'nomeUsuario': 'daniel',
+          'nomeExibicao': 'Daniel',
+          'email': 'd@x.com',
         },
-        {
-          'nome': 'Feira',
-          'tipo': 'Despesa',
-          'icone': 'bi-apple',
-          'corIcone': '#22c55e',
-          'categoriaPaiNome': 'Mercado',
-          'arquivada': false,
-          'ehPadrao': false
-        }
-      ],
-      'lancamentos': [
-        {
-          'descricao': 'Compra',
-          'valor': 99.9,
-          'data': '2026-10-05T00:00:00',
-          'tipo': 'Despesa',
-          'contaNome': null,
-          'cartaoNome': 'Visa',
-          'categoriaNome': 'Feira',
-          'contaDestinoNome': null,
-          'cartaoDestinoNome': null,
-          'observacao': null,
-          'confirmado': true,
-          'despesaFixa': false,
-          'parcelas': null
-        },
-        {
-          'descricao': 'Pix',
-          'valor': 50,
-          'data': '2026-10-06T00:00:00',
-          'tipo': 'Transferencia',
-          'contaNome': 'Nubank',
-          'cartaoNome': null,
-          'categoriaNome': null,
-          'contaDestinoNome': null,
-          'cartaoDestinoNome': 'Visa',
-          'observacao': null,
-          'confirmado': true,
-          'despesaFixa': false,
-          'parcelas': null
-        }
-      ]
-    });
+        'contas': [
+          {'nome': 'Nubank', 'saldoInicial': 1500.5, 'arquivada': false},
+        ],
+        'cartoes': [
+          {'nome': 'Visa', 'corIcone': '#3b82f6', 'arquivado': false},
+        ],
+        'categorias': [
+          {
+            'nome': 'Mercado',
+            'tipo': 'Despesa',
+            'icone': 'bi-cart3',
+            'corIcone': '#22c55e',
+            'categoriaPaiNome': null,
+            'arquivada': false,
+            'ehPadrao': false,
+          },
+          {
+            'nome': 'Feira',
+            'tipo': 'Despesa',
+            'icone': 'bi-apple',
+            'corIcone': '#22c55e',
+            'categoriaPaiNome': 'Mercado',
+            'arquivada': false,
+            'ehPadrao': false,
+          },
+        ],
+        'lancamentos': [
+          {
+            'descricao': 'Compra',
+            'valor': 99.9,
+            'data': '2026-10-05T00:00:00',
+            'tipo': 'Despesa',
+            'contaNome': null,
+            'cartaoNome': 'Visa',
+            'categoriaNome': 'Feira',
+            'contaDestinoNome': null,
+            'cartaoDestinoNome': null,
+            'observacao': null,
+            'confirmado': true,
+            'despesaFixa': false,
+            'parcelas': null,
+          },
+          {
+            'descricao': 'Pix',
+            'valor': 50,
+            'data': '2026-10-06T00:00:00',
+            'tipo': 'Transferencia',
+            'contaNome': 'Nubank',
+            'cartaoNome': null,
+            'categoriaNome': null,
+            'contaDestinoNome': null,
+            'cartaoDestinoNome': 'Visa',
+            'observacao': null,
+            'confirmado': true,
+            'despesaFixa': false,
+            'parcelas': null,
+          },
+        ],
+      });
 
-    await backup.restaurar(webJson);
+      await backup.restaurar(webJson);
 
-    expect((await repo.obterUsuario()).nomeExibicao, 'Daniel');
-    final conta = (await repo.listarContas()).single;
-    expect(conta.saldoInicial, 150050);
-    final mes = await repo.listarLancamentos(2026, 10, null);
-    expect(mes.itens, hasLength(2));
-    final compra = mes.itens.firstWhere((i) => i.lancamento.descricao == 'Compra');
-    expect(compra.lancamento.valor, 9990);
-    expect(compra.lancamento.cartaoId, isNotNull);
-    expect(compra.lancamento.categoriaId, isNotNull);
-    final pix = mes.itens.firstWhere((i) => i.lancamento.descricao == 'Pix');
-    expect(pix.lancamento.tipo, TipoLancamento.transferencia);
-    expect(pix.destinoNome, 'Visa');
-    final mercado = (await repo.listarCategorias(TipoCategoria.despesa)).single;
-    expect(mercado.subcategorias.single.nome, 'Feira');
-  });
+      expect((await repo.obterUsuario()).nomeExibicao, 'Daniel');
+      final conta = (await repo.listarContas()).single;
+      expect(conta.saldoInicial, 150050);
+      final mes = await repo.listarLancamentos(2026, 10, null);
+      // A transferência ("Pix") do backup antigo é ignorada.
+      expect(mes.itens, hasLength(1));
+      final compra = mes.itens.firstWhere(
+        (i) => i.lancamento.descricao == 'Compra',
+      );
+      expect(compra.lancamento.valor, 9990);
+      expect(compra.lancamento.cartaoId, isNotNull);
+      expect(compra.lancamento.categoriaId, isNotNull);
+      expect(mes.itens.any((i) => i.lancamento.descricao == 'Pix'), isFalse);
+      final mercado = (await repo.listarCategorias(TipoCategoria.despesa))
+          .single;
+      expect(mercado.subcategorias.single.nome, 'Feira');
+    },
+  );
 
   test('backup inválido ou de versão desconhecida é recusado', () async {
     final (_, _, backup) = await novo();
-    expect(() => backup.restaurar('não é json'), throwsA(isA<RegraNegocioException>()));
-    expect(() => backup.restaurar('{"versao": 2}'), throwsA(isA<RegraNegocioException>()));
+    expect(
+      () => backup.restaurar('não é json'),
+      throwsA(isA<RegraNegocioException>()),
+    );
+    expect(
+      () => backup.restaurar('{"versao": 2}'),
+      throwsA(isA<RegraNegocioException>()),
+    );
   });
 }

@@ -32,7 +32,9 @@ class _PerfilPageState extends State<PerfilPage> {
 
   Future<void> _salvar() async {
     if (!_chave.currentState!.validate()) return;
-    await app.repo.salvarUsuario(Usuario(nomeExibicao: _nome.text, email: _email.text));
+    await app.repo.salvarUsuario(
+      Usuario(nomeExibicao: _nome.text, email: _email.text),
+    );
     app.notificar();
     if (mounted) mostrarMensagem(context, 'Dados atualizados com sucesso.');
   }
@@ -45,30 +47,39 @@ class _PerfilPageState extends State<PerfilPage> {
           ? const Center(child: CircularProgressIndicator())
           : Form(
               key: _chave,
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                TextFormField(
-                  controller: _nome,
-                  decoration: const InputDecoration(
-                      labelText: 'Nome de exibição', border: OutlineInputBorder()),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Informe seu nome' : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration:
-                      const InputDecoration(labelText: 'E-mail', border: OutlineInputBorder()),
-                  validator: (v) {
-                    final t = v?.trim() ?? '';
-                    if (t.isEmpty) return null;
-                    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t)
-                        ? null
-                        : 'E-mail inválido';
-                  },
-                ),
-                const SizedBox(height: 24),
-                FilledButton(onPressed: _salvar, child: const Text('Salvar')),
-              ]),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  TextFormField(
+                    controller: _nome,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome de exibição',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Informe seu nome'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-mail',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final t = v?.trim() ?? '';
+                      if (t.isEmpty) return null;
+                      return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t)
+                          ? null
+                          : 'E-mail inválido';
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+                ],
+              ),
             ),
     );
   }

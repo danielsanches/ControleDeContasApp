@@ -17,11 +17,20 @@ class BackupServico {
     final usuario = await Repositorio(db).obterUsuario();
     final contas = (await db.query('contas')).map(Conta.deMapa).toList();
     final cartoes = (await db.query('cartoes')).map(Cartao.deMapa).toList();
-    final categorias = (await db.query('categorias')).map(Categoria.deMapa).toList();
-    final lancamentos =
-        (await db.query('lancamentos', orderBy: 'id')).map(Lancamento.deMapa).toList();
+    final categorias = (await db.query('categorias'))
+        .map(Categoria.deMapa)
+        .toList();
+    final lancamentos = (await db.query(
+      'lancamentos',
+      orderBy: 'id',
+    )).map(Lancamento.deMapa).toList();
 
-    String? nome<T>(Iterable<T> itens, int? id, int Function(T) idDe, String Function(T) nomeDe) {
+    String? nome<T>(
+      Iterable<T> itens,
+      int? id,
+      int Function(T) idDe,
+      String Function(T) nomeDe,
+    ) {
       if (id == null) return null;
       for (final i in itens) {
         if (idDe(i) == id) return nomeDe(i);
@@ -29,8 +38,10 @@ class BackupServico {
       return null;
     }
 
-    String? conta(int? id) => nome<Conta>(contas, id, (c) => c.id!, (c) => c.nome);
-    String? cartao(int? id) => nome<Cartao>(cartoes, id, (c) => c.id!, (c) => c.nome);
+    String? conta(int? id) =>
+        nome<Conta>(contas, id, (c) => c.id!, (c) => c.nome);
+    String? cartao(int? id) =>
+        nome<Cartao>(cartoes, id, (c) => c.id!, (c) => c.nome);
     String? categoria(int? id) =>
         nome<Categoria>(categorias, id, (c) => c.id!, (c) => c.nome);
 
@@ -48,11 +59,11 @@ class BackupServico {
             'nome': c.nome,
             'saldoInicial': _paraDecimal(c.saldoInicial),
             'arquivada': c.arquivada,
-          }
+          },
       ],
       'cartoes': [
         for (final c in cartoes)
-          {'nome': c.nome, 'corIcone': c.cor, 'arquivado': c.arquivado}
+          {'nome': c.nome, 'corIcone': c.cor, 'arquivado': c.arquivado},
       ],
       'categorias': [
         for (final c in categorias)
@@ -64,7 +75,7 @@ class BackupServico {
             'categoriaPaiNome': categoria(c.paiId),
             'arquivada': c.arquivada,
             'ehPadrao': c.ehPadrao,
-          }
+          },
       ],
       'lancamentos': [
         for (final l in lancamentos)
@@ -76,13 +87,11 @@ class BackupServico {
             'contaNome': conta(l.contaId),
             'cartaoNome': cartao(l.cartaoId),
             'categoriaNome': categoria(l.categoriaId),
-            'contaDestinoNome': conta(l.contaDestinoId),
-            'cartaoDestinoNome': cartao(l.cartaoDestinoId),
             'observacao': l.observacao,
             'confirmado': l.confirmado,
             'despesaFixa': l.despesaFixa,
             'parcelas': l.parcelas,
-          }
+          },
       ],
     };
     return const JsonEncoder.withIndent('  ').convert(mapa);
@@ -118,65 +127,78 @@ class BackupServico {
       final contas = <String, int>{};
       for (final c in (dados['contas'] as List? ?? [])) {
         contas[c['nome']] = await txn.insert(
-            'contas',
-            Conta(
-              nome: c['nome'],
-              saldoInicial: _paraCentavos(c['saldoInicial'] ?? 0),
-              arquivada: c['arquivada'] == true,
-            ).paraMapa());
+          'contas',
+          Conta(
+            nome: c['nome'],
+            saldoInicial: _paraCentavos(c['saldoInicial'] ?? 0),
+            arquivada: c['arquivada'] == true,
+          ).paraMapa(),
+        );
       }
 
       final cartoes = <String, int>{};
       for (final c in (dados['cartoes'] as List? ?? [])) {
         cartoes[c['nome']] = await txn.insert(
-            'cartoes',
-            Cartao(
-              nome: c['nome'],
-              cor: c['corIcone'] ?? '#f97316',
-              arquivado: c['arquivado'] == true,
-            ).paraMapa());
+          'cartoes',
+          Cartao(
+            nome: c['nome'],
+            cor: c['corIcone'] ?? '#f97316',
+            arquivado: c['arquivado'] == true,
+          ).paraMapa(),
+        );
       }
 
       final categorias = <String, int>{};
-      final listaCats = (dados['categorias'] as List? ?? []).cast<Map<String, dynamic>>();
+      final listaCats = (dados['categorias'] as List? ?? [])
+          .cast<Map<String, dynamic>>();
       Categoria deJson(Map<String, dynamic> c, int? paiId) => Categoria(
-            nome: c['nome'],
-            tipo: TipoCategoria.deNomeBackup(c['tipo']),
-            icone: c['icone'] ?? 'bi-tag',
-            cor: c['corIcone'] ?? '#6366f1',
-            paiId: paiId,
-            arquivada: c['arquivada'] == true,
-            ehPadrao: c['ehPadrao'] == true,
-          );
+        nome: c['nome'],
+        tipo: TipoCategoria.deNomeBackup(c['tipo']),
+        icone: c['icone'] ?? 'bi-tag',
+        cor: c['corIcone'] ?? '#6366f1',
+        paiId: paiId,
+        arquivada: c['arquivada'] == true,
+        ehPadrao: c['ehPadrao'] == true,
+      );
       for (final c in listaCats.where((c) => c['categoriaPaiNome'] == null)) {
-        categorias[c['nome']] = await txn.insert('categorias', deJson(c, null).paraMapa());
+        categorias[c['nome']] = await txn.insert(
+          'categorias',
+          deJson(c, null).paraMapa(),
+        );
       }
       for (final c in listaCats.where((c) => c['categoriaPaiNome'] != null)) {
         final paiId = categorias[c['categoriaPaiNome']];
-        categorias[c['nome']] = await txn.insert('categorias', deJson(c, paiId).paraMapa());
+        categorias[c['nome']] = await txn.insert(
+          'categorias',
+          deJson(c, paiId).paraMapa(),
+        );
       }
 
-      int? achar(Map<String, int> mapa, dynamic nome) => nome == null ? null : mapa[nome];
+      int? achar(Map<String, int> mapa, dynamic nome) =>
+          nome == null ? null : mapa[nome];
 
-      for (final l in (dados['lancamentos'] as List? ?? []).cast<Map<String, dynamic>>()) {
+      for (final l
+          in (dados['lancamentos'] as List? ?? [])
+              .cast<Map<String, dynamic>>()) {
+        // Transferências (sistema web antigo) não existem mais; não afetam totais.
+        if (l['tipo'] == 'Transferencia') continue;
         final data = DateTime.parse(l['data'] as String);
         await txn.insert(
-            'lancamentos',
-            Lancamento(
-              descricao: l['descricao'],
-              valor: _paraCentavos(l['valor']),
-              data: DateTime(data.year, data.month, data.day),
-              tipo: TipoLancamento.deNomeBackup(l['tipo']),
-              contaId: achar(contas, l['contaNome']),
-              cartaoId: achar(cartoes, l['cartaoNome']),
-              categoriaId: achar(categorias, l['categoriaNome']),
-              contaDestinoId: achar(contas, l['contaDestinoNome']),
-              cartaoDestinoId: achar(cartoes, l['cartaoDestinoNome']),
-              observacao: l['observacao'],
-              confirmado: l['confirmado'] != false,
-              despesaFixa: l['despesaFixa'] == true,
-              parcelas: l['parcelas'],
-            ).paraMapa());
+          'lancamentos',
+          Lancamento(
+            descricao: l['descricao'],
+            valor: _paraCentavos(l['valor']),
+            data: DateTime(data.year, data.month, data.day),
+            tipo: TipoLancamento.deNomeBackup(l['tipo']),
+            contaId: achar(contas, l['contaNome']),
+            cartaoId: achar(cartoes, l['cartaoNome']),
+            categoriaId: achar(categorias, l['categoriaNome']),
+            observacao: l['observacao'],
+            confirmado: l['confirmado'] != false,
+            despesaFixa: l['despesaFixa'] == true,
+            parcelas: l['parcelas'],
+          ).paraMapa(),
+        );
       }
     });
   }
