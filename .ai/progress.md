@@ -52,3 +52,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
   - Usuario precisa restaurar o novo `backup_importacao.json` (substitui os dados) e preencher fechamento/vencimento dos cartoes em Mais > Cartoes (Ourocard: fecha 30, vence 10).
   - Mudar o fechamento/vencimento nao recalcula compras ja lancadas (vale para novas).
   - Resumo/lista nao tem a opcao fatura x compra (so os relatorios).
+
+## 2026-10-31 — Subcategorias na importacao do xls
+- Conversor agrupa categorias soltas em grupos: Carro (por palavras-chave) e Alimentacao, Casa, Lazer e hobbies, Saude, Educacao (por nome exato, em SUBS). A planilha nao traz hierarquia; o agrupamento e palpite pelos nomes, aprovado pelo usuario.
+- Validado: 51 categorias, 29 subcategorias, todos os pais existem; valores dos lancamentos inalterados (so muda a categoria pai).
+- Pendencias: "Financiamento" ficou solto (ambiguo); receitas sem grupos; conversor ainda nao commitado (staged).

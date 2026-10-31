@@ -48,6 +48,22 @@ PADRAO = {  # nome -> (icone, cor)
     "Outras receitas": ("bi-chat-dots", "#14b8a6"),
 }
 
+# Grupos (categoria pai -> palavras-chave no nome das subcategorias).
+# A planilha nao tem hierarquia; aqui as categorias soltas viram subcategorias.
+# Para agrupar mais (ex. "Casa": ["energia", "agua", "internet"]), acrescente aqui.
+GRUPOS = {
+    "Carro": ["manuten", "combust", "seguro", "ipva"],
+}
+
+# Subcategorias por nome exato (minusculas) -> grupo. Palpite pelos nomes.
+SUBS = {
+    "Alimentação": ["mercado", "almoço", "lanches", "churrasco", "bares e restaurantes"],
+    "Casa": ["energia", "agua", "internet", "moveis", "reforma"],
+    "Lazer e hobbies": ["bicileta", "jogos"],
+    "Saúde": ["cuidados pessoais"],
+    "Educação": ["material escolar"],
+}
+
 # Palavras-chave -> (icone, cor), para categorias que nao sao padrao.
 PALAVRAS = [
     ("combust", ("bi-fuel-pump", "#f97316")),
@@ -248,13 +264,34 @@ def main():
         })
 
     usadas = sorted({l["categoriaNome"] for l in lancamentos if l["categoriaNome"]})
+
+    def grupo_de(nome):
+        """Pai da categoria (se ela casar com as palavras de algum grupo de despesa)."""
+        if tipo_cat[nome] != "Despesa" or nome in GRUPOS or nome in SUBS:
+            return None
+        baixo = nome.lower()
+        for pai, subs in SUBS.items():
+            if baixo in subs:
+                return pai
+        for pai, palavras in GRUPOS.items():
+            if any(p in baixo for p in palavras):
+                return pai
+        return None
+
+    pais = {nome: grupo_de(nome) for nome in usadas}
+    # O grupo existe mesmo que nenhum lancamento use o nome dele diretamente.
+    nomes = sorted(set(usadas) | {p for p in pais.values() if p})
+    for p in nomes:
+        tipo_cat.setdefault(p, "Despesa")
     categorias = []
-    for i, nome in enumerate(usadas):
-        icone, cor = estilo(nome, i)
+    for i, nome in enumerate(nomes):
+        pai = pais.get(nome)
+        icone, cor = estilo(pai or nome, i)  # subcategoria herda icone/cor do grupo
         categorias.append({
             "nome": nome, "tipo": tipo_cat[nome], "icone": icone, "corIcone": cor,
-            "categoriaPaiNome": None, "arquivada": False, "ehPadrao": nome in PADRAO,
+            "categoriaPaiNome": pai, "arquivada": False, "ehPadrao": nome in PADRAO,
         })
+    subs = collections.Counter(c["categoriaPaiNome"] for c in categorias if c["categoriaPaiNome"])
 
     backup = {
         "versao": 1,
@@ -274,6 +311,9 @@ def main():
     des = sum(l["valor"] for l in lancamentos if l["tipo"] == "Despesa")
     print(f"Conta: {nome_conta} | Cartoes: {', '.join(c for c, _ in abas_cartao) or '-'}")
     print(f"Lancamentos: {len(lancamentos)} | Categorias: {len(categorias)}")
+    for pai, n in subs.items():
+        filhos = ", ".join(c["nome"] for c in categorias if c["categoriaPaiNome"] == pai)
+        print(f"Grupo {pai}: {n} subcategorias ({filhos})")
     print(f"Receitas: R$ {rec:,.2f} | Despesas: R$ {des:,.2f}")
     for motivo, n in ignorados.items():
         print(f"Ignorados ({n}): {motivo}")
