@@ -38,20 +38,44 @@ class SeletorMes extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(onPressed: () => _mover(-1), icon: const Icon(Icons.chevron_left)),
-        TextButton(
-          onPressed: () async {
-            final hoje = DateTime.now();
-            aoMudar(hoje.year, hoje.month);
-          },
-          child: Text('${nomeMes(mes)} $ano',
-              style: Theme.of(context).textTheme.titleMedium),
+    final esquema = Theme.of(context).colorScheme;
+    final hoje = DateTime.now();
+    final ehAtual = ano == hoje.year && mes == hoje.month;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(children: [
+        IconButton.filledTonal(
+          onPressed: () => _mover(-1),
+          icon: const Icon(Icons.chevron_left_rounded),
+          tooltip: 'Mês anterior',
         ),
-        IconButton(onPressed: () => _mover(1), icon: const Icon(Icons.chevron_right)),
-      ],
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: ehAtual ? null : () => aoMudar(hoje.year, hoje.month),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(nomeMes(mes),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                Text(
+                  ehAtual ? '$ano • mês atual' : '$ano • toque para voltar a hoje',
+                  style: TextStyle(fontSize: 11, color: esquema.onSurfaceVariant),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        IconButton.filledTonal(
+          onPressed: () => _mover(1),
+          icon: const Icon(Icons.chevron_right_rounded),
+          tooltip: 'Próximo mês',
+        ),
+      ]),
     );
   }
 }

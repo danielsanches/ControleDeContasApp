@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+﻿import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -10,6 +10,7 @@ import 'ui/home_page.dart';
 import 'ui/lancamentos_page.dart';
 import 'ui/mais_page.dart';
 import 'ui/relatorios_page.dart';
+import 'ui/tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,7 +25,7 @@ Future<void> main() async {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: SelectableText(
-                'Não foi possível abrir o banco de dados.\n\n$e\n\n$pilha'),
+                'NÃ£o foi possÃ­vel abrir o banco de dados.\n\n$e\n\n$pilha'),
           ),
         ),
       ),
@@ -42,10 +43,9 @@ class ContasSimplesApp extends StatelessWidget {
     return MaterialApp(
       title: 'Contas Simples',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF16A34A)),
-        useMaterial3: true,
-      ),
+      theme: Tema.claro(),
+      darkTheme: Tema.escuro(),
+      themeMode: ThemeMode.system,
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [Locale('pt', 'BR')],
       localizationsDelegates: const [
@@ -82,9 +82,9 @@ class _PrincipalState extends State<Principal> {
   ];
 
   static const _destinos = <(IconData, IconData, String)>[
-    (Icons.home_outlined, Icons.home, 'Início'),
-    (Icons.receipt_long_outlined, Icons.receipt_long, 'Lançamentos'),
-    (Icons.pie_chart_outline, Icons.pie_chart, 'Relatórios'),
+    (Icons.home_outlined, Icons.home, 'InÃ­cio'),
+    (Icons.receipt_long_outlined, Icons.receipt_long, 'LanÃ§amentos'),
+    (Icons.pie_chart_outline, Icons.pie_chart, 'RelatÃ³rios'),
     (Icons.menu, Icons.menu, 'Mais'),
   ];
 

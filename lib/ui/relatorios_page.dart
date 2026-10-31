@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../models.dart';
 import 'componentes.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class RelatoriosPage extends StatefulWidget {
@@ -112,10 +113,10 @@ class _RelatoriosPageState extends State<RelatoriosPage> with RecarregaAoMudar<R
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(children: [
-                      _Total('Receitas', rel.totalReceitas, Colors.green.shade700),
-                      _Total('Despesas', rel.totalDespesas, Colors.red.shade700),
+                      _Total('Receitas', rel.totalReceitas, context.corReceita),
+                      _Total('Despesas', rel.totalDespesas, context.corDespesa),
                       _Total('Saldo', rel.saldoLiquido,
-                          rel.saldoLiquido < 0 ? Colors.red.shade700 : Colors.green.shade700),
+                          rel.saldoLiquido < 0 ? context.corDespesa : context.corReceita),
                     ]),
                   ),
                 ),
@@ -140,28 +141,47 @@ class _RelatoriosPageState extends State<RelatoriosPage> with RecarregaAoMudar<R
                     child: Center(child: Text('Sem dados para o período.')),
                   )
                 else ...[
-                  SizedBox(
-                    height: 200,
-                    child: PieChart(PieChartData(
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 44,
-                      sections: [
-                        for (final c in itens)
-                          PieChartSectionData(
-                            value: c.valor.toDouble(),
-                            color: corDe(c.cor),
-                            title: c.percentual >= 8 ? '${c.percentual.round()}%' : '',
-                            radius: 58,
-                            titleStyle: const TextStyle(
-                                color: Colors.white, fontWeight: FontWeight.bold),
-                          ),
-                      ],
-                    )),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(children: [
+                        SizedBox(
+                          height: 190,
+                          child: Stack(alignment: Alignment.center, children: [
+                            PieChart(PieChartData(
+                              sectionsSpace: 3,
+                              centerSpaceRadius: 62,
+                              startDegreeOffset: -90,
+                              sections: [
+                                for (final c in itens)
+                                  PieChartSectionData(
+                                    value: c.valor.toDouble(),
+                                    color: corDe(c.cor),
+                                    showTitle: false,
+                                    radius: 26,
+                                  ),
+                              ],
+                            )),
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                              Text(_despesas ? 'Despesas' : 'Receitas',
+                                  style: TextStyle(color: context.corSuave, fontSize: 12)),
+                              Text(formatarMoeda(total),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800, fontSize: 17)),
+                            ]),
+                          ]),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final c in itens) _CategoriaTile(c),
+                      ]),
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  for (final c in itens) _CategoriaTile(c),
                   const SizedBox(height: 16),
-                  Text('Evolução', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Evolução',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   SegmentedButton<String>(
                     segments: const [
@@ -173,7 +193,13 @@ class _RelatoriosPageState extends State<RelatoriosPage> with RecarregaAoMudar<R
                     onSelectionChanged: (s) => setState(() => _periodo = s.first),
                   ),
                   const SizedBox(height: 12),
-                  if (grafico != null) _GraficoEvolucao(grafico, _periodo == 'diario'),
+                  if (grafico != null)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: _GraficoEvolucao(grafico, _periodo == 'diario'),
+                      ),
+                    ),
                 ],
                 if (total == 0) const SizedBox.shrink(),
               ],

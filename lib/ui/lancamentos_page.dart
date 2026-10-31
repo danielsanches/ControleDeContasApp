@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../app.dart';
 import '../models.dart';
 import 'componentes.dart';
 import 'lancamento_form_page.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class LancamentosPage extends StatefulWidget {
@@ -56,14 +58,19 @@ class _LancamentosPageState extends State<LancamentosPage>
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final t in TipoLancamento.values)
             ListTile(
-              leading: Icon(switch (t) {
-                TipoLancamento.despesa => Icons.payments_outlined,
-                TipoLancamento.receita => Icons.savings_outlined,
-                TipoLancamento.transferencia => Icons.swap_horiz,
-              }),
-              title: Text(t.nome),
+              leading: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: _corDoTipo(c, t).withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(_iconeDoTipo(t), color: _corDoTipo(c, t)),
+              ),
+              title: Text(t.nome, style: const TextStyle(fontWeight: FontWeight.w600)),
               onTap: () => Navigator.pop(c, t),
             ),
+          const SizedBox(height: 8),
         ]),
       ),
     );
@@ -76,6 +83,16 @@ class _LancamentosPageState extends State<LancamentosPage>
       context: context,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(l.descricao,
+                  style: Theme.of(c).textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('Editar'),
@@ -90,10 +107,11 @@ class _LancamentosPageState extends State<LancamentosPage>
               onTap: () => Navigator.pop(c, 'alternar'),
             ),
           ListTile(
-            leading: const Icon(Icons.delete_outline, color: Colors.red),
-            title: const Text('Excluir', style: TextStyle(color: Colors.red)),
+            leading: Icon(Icons.delete_outline, color: c.corDespesa),
+            title: Text('Excluir', style: TextStyle(color: c.corDespesa)),
             onTap: () => Navigator.pop(c, 'excluir'),
           ),
+          const SizedBox(height: 8),
         ]),
       ),
     );
@@ -114,6 +132,21 @@ class _LancamentosPageState extends State<LancamentosPage>
     }
   }
 
+  /// Agrupa os itens (já ordenados por data) em blocos por dia.
+  List<(DateTime, List<LancamentoItem>)> _porDia(List<LancamentoItem> itens) {
+    final grupos = <(DateTime, List<LancamentoItem>)>[];
+    for (final item in itens) {
+      final d = item.lancamento.data;
+      final dia = DateTime(d.year, d.month, d.day);
+      if (grupos.isNotEmpty && grupos.last.$1 == dia) {
+        grupos.last.$2.add(item);
+      } else {
+        grupos.add((dia, [item]));
+      }
+    }
+    return grupos;
+  }
+
   @override
   Widget build(BuildContext context) {
     final dados = _dados;
@@ -123,7 +156,12 @@ class _LancamentosPageState extends State<LancamentosPage>
             ? TextField(
                 autofocus: true,
                 decoration: const InputDecoration(
-                    hintText: 'Buscar lançamentos', border: InputBorder.none),
+                  hintText: 'Buscar lançamentos',
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
                 onChanged: (v) {
                   _filtro = v;
                   carregar();
@@ -141,37 +179,112 @@ class _LancamentosPageState extends State<LancamentosPage>
               }
             },
           ),
+          const SizedBox(width: 4),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _novo,
         icon: const Icon(Icons.add),
-        label: const Text('Novo'),
+        label: const Text('Novo', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: dados == null
           ? const Center(child: CircularProgressIndicator())
-          : Column(children: [
-              SeletorMes(ano: _ano, mes: _mes, aoMudar: _trocarMes),
-              _Resumo(dados.resumo),
-              Expanded(
-                child: dados.itens.isEmpty
-                    ? const Center(child: Text('Nenhum lançamento neste mês.'))
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 88),
-                        itemCount: dados.itens.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (_, i) => _Linha(
-                          item: dados.itens[i],
-                          aoTocar: () => _abrir(existente: dados.itens[i].lancamento),
-                          aoSegurar: () => _acoes(dados.itens[i]),
-                          aoMarcar: () async {
-                            await app.repo.alternarPagamento(dados.itens[i].lancamento.id!);
-                            app.notificar();
-                          },
-                        ),
-                      ),
-              ),
-            ]),
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+              children: [
+                SeletorMes(ano: _ano, mes: _mes, aoMudar: _trocarMes),
+                _Resumo(dados.resumo),
+                const SizedBox(height: 16),
+                if (dados.itens.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Column(children: [
+                      Icon(Icons.receipt_long_outlined, size: 48, color: context.corSuave),
+                      const SizedBox(height: 8),
+                      Text('Nenhum lançamento neste mês.',
+                          style: TextStyle(color: context.corSuave)),
+                    ]),
+                  )
+                else
+                  for (final (dia, itens) in _porDia(dados.itens)) ...[
+                    _CabecalhoDia(dia, itens),
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(children: [
+                        for (var i = 0; i < itens.length; i++) ...[
+                          if (i > 0) const Divider(indent: 70),
+                          _Linha(
+                            item: itens[i],
+                            aoTocar: () => _abrir(existente: itens[i].lancamento),
+                            aoSegurar: () => _acoes(itens[i]),
+                            aoMarcar: () async {
+                              await app.repo.alternarPagamento(itens[i].lancamento.id!);
+                              app.notificar();
+                            },
+                          ),
+                        ],
+                      ]),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+              ],
+            ),
+    );
+  }
+}
+
+Color _corDoTipo(BuildContext c, TipoLancamento t) => switch (t) {
+      TipoLancamento.despesa => c.corDespesa,
+      TipoLancamento.receita => c.corReceita,
+      TipoLancamento.transferencia => Theme.of(c).colorScheme.primary,
+    };
+
+IconData _iconeDoTipo(TipoLancamento t) => switch (t) {
+      TipoLancamento.despesa => Icons.south_west_rounded,
+      TipoLancamento.receita => Icons.north_east_rounded,
+      TipoLancamento.transferencia => Icons.swap_horiz_rounded,
+    };
+
+class _CabecalhoDia extends StatelessWidget {
+  const _CabecalhoDia(this.dia, this.itens);
+  final DateTime dia;
+  final List<LancamentoItem> itens;
+
+  @override
+  Widget build(BuildContext context) {
+    final saldo = itens.fold<int>(0, (a, i) {
+      final l = i.lancamento;
+      return a +
+          switch (l.tipo) {
+            TipoLancamento.receita => l.valor,
+            TipoLancamento.despesa => -l.valor,
+            TipoLancamento.transferencia => 0,
+          };
+    });
+    final hoje = DateTime.now();
+    final eHoje = dia == DateTime(hoje.year, hoje.month, hoje.day);
+    final texto = toBeginningOfSentenceCase(
+        DateFormat("EEEE, d 'de' MMMM", 'pt_BR').format(dia));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(children: [
+        Expanded(
+          child: Text(
+            eHoje ? 'Hoje • $texto' : texto,
+            style: TextStyle(
+                fontWeight: FontWeight.w700, fontSize: 13, color: context.corSuave),
+          ),
+        ),
+        if (saldo != 0)
+          Text(
+            formatarMoeda(saldo),
+            style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                color: saldo < 0 ? context.corDespesa : context.corReceita),
+          ),
+      ]),
     );
   }
 }
@@ -182,37 +295,64 @@ class _Resumo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget celula(String titulo, int valor, {Color? cor}) => Expanded(
-          child: Column(children: [
-            Text(titulo, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(formatarMoeda(valor),
-                  style: TextStyle(fontWeight: FontWeight.w600, color: cor)),
+    Widget mini(String titulo, int valor, IconData icone) => Expanded(
+          child: Row(children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2), shape: BoxShape.circle),
+              child: Icon(icone, size: 15, color: Colors.white),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(titulo, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(formatarMoeda(valor),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                ),
+              ]),
             ),
           ]),
         );
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: Column(children: [
-          Row(children: [
-            celula('Saldo anterior', r.saldoAnterior),
-            celula('Receitas', r.receitaRealizada, cor: Colors.green.shade700),
-            celula('Despesas', r.despesaRealizada, cor: Colors.red.shade700),
-          ]),
-          const Divider(height: 20),
-          Row(children: [
-            celula('Saldo', r.saldo,
-                cor: r.saldo < 0 ? Colors.red.shade700 : Colors.green.shade700),
-            celula('Previsto', r.previsto,
-                cor: r.previsto < 0 ? Colors.red.shade700 : null),
+    return FaixaDestaque(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Saldo atual',
+                  style: TextStyle(color: Colors.white70, fontSize: 12)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(formatarMoeda(r.saldo),
+                    style: const TextStyle(
+                        fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
+              ),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            const Text('Previsto',
+                style: TextStyle(color: Colors.white70, fontSize: 12)),
+            Text(formatarMoeda(r.previsto),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           ]),
         ]),
-      ),
+        const SizedBox(height: 14),
+        Row(children: [
+          mini('Receitas', r.receitaRealizada, Icons.north_east_rounded),
+          mini('Despesas', r.despesaRealizada, Icons.south_west_rounded),
+        ]),
+        if (r.saldoAnterior != 0) ...[
+          const SizedBox(height: 10),
+          Text('Saldo anterior: ${formatarMoeda(r.saldoAnterior)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        ],
+      ]),
     );
   }
 }
@@ -232,40 +372,72 @@ class _Linha extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = item.lancamento;
-    final cor = switch (l.tipo) {
-      TipoLancamento.despesa => Colors.red.shade700,
-      TipoLancamento.receita => Colors.green.shade700,
-      TipoLancamento.transferencia => Colors.blueGrey,
-    };
-    final partes = <String>[
-      formatarData(l.data),
+    final cor = _corDoTipo(context, l.tipo);
+    final detalhe = <String>[
       if (item.contaNome != null) item.contaNome!,
       if (l.tipo == TipoLancamento.transferencia && item.destinoNome != null)
         '→ ${item.destinoNome}',
-      if (l.despesaFixa) 'Fixa',
-    ];
+    ].join(' ');
+    final transferencia = l.tipo == TipoLancamento.transferencia;
 
-    return ListTile(
-      leading: IconeCategoria(icone: item.icone, cor: item.cor),
-      title: Text(l.descricao, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(partes.join(' • '), maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(
-          (l.tipo == TipoLancamento.despesa ? '-' : '') + formatarMoeda(l.valor),
-          style: TextStyle(color: cor, fontWeight: FontWeight.w600),
-        ),
-        if (l.tipo != TipoLancamento.transferencia)
-          IconButton(
-            tooltip: l.confirmado ? 'Confirmado' : 'Pendente',
-            onPressed: aoMarcar,
-            icon: Icon(
-              l.confirmado ? Icons.check_circle : Icons.radio_button_unchecked,
-              color: l.confirmado ? Colors.green : Colors.grey,
-            ),
-          ),
-      ]),
+    return InkWell(
       onTap: aoTocar,
       onLongPress: aoSegurar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(children: [
+          IconeCategoria(icone: item.icone, cor: item.cor, tamanho: 42),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(l.descricao,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+              const SizedBox(height: 3),
+              Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (detalhe.isNotEmpty)
+                  Text(detalhe,
+                      style: TextStyle(color: context.corSuave, fontSize: 12)),
+                if (l.despesaFixa) Etiqueta('Fixa', cor: Theme.of(context).colorScheme.primary),
+                if (l.parcelas != null)
+                  Etiqueta('${l.parcelas}x', cor: Theme.of(context).colorScheme.tertiary),
+              ]),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(
+              (l.tipo == TipoLancamento.despesa ? '- ' : '') + formatarMoeda(l.valor),
+              style: TextStyle(color: cor, fontWeight: FontWeight.w700, fontSize: 15),
+            ),
+            const SizedBox(height: 2),
+            if (!transferencia)
+              GestureDetector(
+                onTap: aoMarcar,
+                behavior: HitTestBehavior.opaque,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(
+                    l.confirmado ? Icons.check_circle_rounded : Icons.schedule_rounded,
+                    size: 14,
+                    color: l.confirmado ? context.corReceita : context.corPendente,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    l.confirmado
+                        ? (l.tipo == TipoLancamento.receita ? 'Recebido' : 'Pago')
+                        : 'Pendente',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: l.confirmado ? context.corSuave : context.corPendente,
+                    ),
+                  ),
+                ]),
+              ),
+          ]),
+        ]),
+      ),
     );
   }
 }
