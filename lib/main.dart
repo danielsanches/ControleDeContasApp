@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -25,7 +25,7 @@ Future<void> main() async {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: SelectableText(
-                'NÃ£o foi possÃ­vel abrir o banco de dados.\n\n$e\n\n$pilha'),
+                'Não foi possível abrir o banco de dados.\n\n$e\n\n$pilha'),
           ),
         ),
       ),
@@ -82,9 +82,9 @@ class _PrincipalState extends State<Principal> {
   ];
 
   static const _destinos = <(IconData, IconData, String)>[
-    (Icons.home_outlined, Icons.home, 'InÃ­cio'),
-    (Icons.receipt_long_outlined, Icons.receipt_long, 'LanÃ§amentos'),
-    (Icons.pie_chart_outline, Icons.pie_chart, 'RelatÃ³rios'),
+    (Icons.home_outlined, Icons.home, 'Início'),
+    (Icons.receipt_long_outlined, Icons.receipt_long, 'Lançamentos'),
+    (Icons.pie_chart_outline, Icons.pie_chart, 'Relatórios'),
     (Icons.menu, Icons.menu, 'Mais'),
   ];
 
