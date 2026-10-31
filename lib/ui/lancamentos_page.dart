@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../app.dart';
 import '../models.dart';
 import 'componentes.dart';
-import 'lancamento_form_page.dart';
+import 'cartao_mes_page.dart';
+import 'lancamento_widgets.dart';
 import 'tema.dart';
 import 'util.dart';
 
@@ -22,6 +22,7 @@ class _LancamentosPageState extends State<LancamentosPage>
   String _filtro = '';
   bool _buscando = false;
   LancamentosMes? _dados;
+  List<Cartao> _cartoes = [];
 
   @override
   void initState() {
@@ -34,22 +35,19 @@ class _LancamentosPageState extends State<LancamentosPage>
   @override
   Future<void> carregar() async {
     final dados = await app.repo.listarLancamentos(_ano, _mes, _filtro);
-    if (mounted) setState(() => _dados = dados);
+    final cartoes = await app.repo.listarCartoes();
+    if (mounted) {
+      setState(() {
+        _dados = dados;
+        _cartoes = cartoes;
+      });
+    }
   }
 
   void _trocarMes(int ano, int mes) {
     _ano = ano;
     _mes = mes;
     carregar();
-  }
-
-  Future<void> _abrir({Lancamento? existente, TipoLancamento? tipo}) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => LancamentoFormPage(existente: existente, tipo: tipo),
-      ),
-    );
   }
 
   Future<void> _novo() async {
@@ -65,10 +63,10 @@ class _LancamentosPageState extends State<LancamentosPage>
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: _corDoTipo(c, t).withValues(alpha: 0.14),
+                    color: corDoTipo(c, t).withValues(alpha: 0.14),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(_iconeDoTipo(t), color: _corDoTipo(c, t)),
+                  child: Icon(iconeDoTipo(t), color: corDoTipo(c, t)),
                 ),
                 title: Text(
                   t.nome,
@@ -81,96 +79,13 @@ class _LancamentosPageState extends State<LancamentosPage>
         ),
       ),
     );
-    if (tipo != null && mounted) await _abrir(tipo: tipo);
-  }
-
-  Future<void> _acoes(LancamentoItem item) async {
-    final l = item.lancamento;
-    final escolha = await showModalBottomSheet<String>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  l.descricao,
-                  style: Theme.of(c).textTheme.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Editar'),
-              onTap: () => Navigator.pop(c, 'editar'),
-            ),
-            ListTile(
-              leading: Icon(
-                l.confirmado ? Icons.undo : Icons.check_circle_outline,
-              ),
-              title: Text(
-                l.confirmado
-                    ? 'Marcar como pendente'
-                    : (l.tipo == TipoLancamento.receita
-                          ? 'Marcar como recebido'
-                          : 'Marcar como pago'),
-              ),
-              onTap: () => Navigator.pop(c, 'alternar'),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: c.corDespesa),
-              title: Text('Excluir', style: TextStyle(color: c.corDespesa)),
-              onTap: () => Navigator.pop(c, 'excluir'),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || escolha == null) return;
-
-    switch (escolha) {
-      case 'editar':
-        await _abrir(existente: l);
-      case 'alternar':
-        await app.repo.alternarPagamento(l.id!);
-        app.notificar();
-      case 'excluir':
-        if (await confirmar(
-          context,
-          'Excluir lançamento',
-          'Excluir "${l.descricao}"?',
-          acao: 'Excluir',
-        )) {
-          await app.repo.excluirLancamento(l.id!);
-          app.notificar();
-        }
-    }
-  }
-
-  /// Agrupa os itens (já ordenados por data) em blocos por dia.
-  List<(DateTime, List<LancamentoItem>)> _porDia(List<LancamentoItem> itens) {
-    final grupos = <(DateTime, List<LancamentoItem>)>[];
-    for (final item in itens) {
-      final d = item.lancamento.data;
-      final dia = DateTime(d.year, d.month, d.day);
-      if (grupos.isNotEmpty && grupos.last.$1 == dia) {
-        grupos.last.$2.add(item);
-      } else {
-        grupos.add((dia, [item]));
-      }
-    }
-    return grupos;
+    if (tipo != null && mounted) await abrirFormulario(context, tipo: tipo);
   }
 
   @override
   Widget build(BuildContext context) {
     final dados = _dados;
+    final separados = separarCartoes(dados?.itens ?? [], _cartoes);
     return Scaffold(
       appBar: AppBar(
         title: _buscando
@@ -237,95 +152,49 @@ class _LancamentosPageState extends State<LancamentosPage>
                       ],
                     ),
                   )
-                else
-                  for (final (dia, itens) in _porDia(dados.itens)) ...[
-                    _CabecalhoDia(dia, itens),
+                else ...[
+                  if (separados.cartoes.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                      child: Text(
+                        'CARTÕES DE CRÉDITO',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: context.corSuave,
+                        ),
+                      ),
+                    ),
                     Card(
                       clipBehavior: Clip.antiAlias,
                       child: Column(
                         children: [
-                          for (var i = 0; i < itens.length; i++) ...[
+                          for (var i = 0; i < separados.cartoes.length; i++) ...[
                             if (i > 0) const Divider(indent: 70),
-                            _Linha(
-                              item: itens[i],
-                              aoTocar: () =>
-                                  _abrir(existente: itens[i].lancamento),
-                              aoSegurar: () => _acoes(itens[i]),
-                              aoMarcar: () async {
-                                await app.repo.alternarPagamento(
-                                  itens[i].lancamento.id!,
-                                );
-                                app.notificar();
-                              },
+                            _LinhaCartao(
+                              grupo: separados.cartoes[i],
+                              aoTocar: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => CartaoMesPage(
+                                    cartao: separados.cartoes[i].cartao,
+                                    ano: _ano,
+                                    mes: _mes,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                   ],
+                  ListaPorDia(itens: separados.outros),
+                ],
               ],
             ),
-    );
-  }
-}
-
-Color _corDoTipo(BuildContext c, TipoLancamento t) => switch (t) {
-  TipoLancamento.despesa => c.corDespesa,
-  TipoLancamento.receita => c.corReceita,
-};
-
-IconData _iconeDoTipo(TipoLancamento t) => switch (t) {
-  TipoLancamento.despesa => Icons.south_west_rounded,
-  TipoLancamento.receita => Icons.north_east_rounded,
-};
-
-class _CabecalhoDia extends StatelessWidget {
-  const _CabecalhoDia(this.dia, this.itens);
-  final DateTime dia;
-  final List<LancamentoItem> itens;
-
-  @override
-  Widget build(BuildContext context) {
-    final saldo = itens.fold<int>(0, (a, i) {
-      final l = i.lancamento;
-      return a +
-          switch (l.tipo) {
-            TipoLancamento.receita => l.valor,
-            TipoLancamento.despesa => -l.valor,
-          };
-    });
-    final hoje = DateTime.now();
-    final eHoje = dia == DateTime(hoje.year, hoje.month, hoje.day);
-    final texto = toBeginningOfSentenceCase(
-      DateFormat("EEEE, d 'de' MMMM", 'pt_BR').format(dia),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              eHoje ? 'Hoje • $texto' : texto,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: context.corSuave,
-              ),
-            ),
-          ),
-          if (saldo != 0)
-            Text(
-              formatarMoeda(saldo),
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-                color: saldo < 0 ? context.corDespesa : context.corReceita,
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
@@ -443,39 +312,37 @@ class _Resumo extends StatelessWidget {
   }
 }
 
-class _Linha extends StatelessWidget {
-  const _Linha({
-    required this.item,
-    required this.aoTocar,
-    required this.aoSegurar,
-    required this.aoMarcar,
-  });
-  final LancamentoItem item;
+class _LinhaCartao extends StatelessWidget {
+  const _LinhaCartao({required this.grupo, required this.aoTocar});
+  final GrupoCartao grupo;
   final VoidCallback aoTocar;
-  final VoidCallback aoSegurar;
-  final VoidCallback aoMarcar;
 
   @override
   Widget build(BuildContext context) {
-    final l = item.lancamento;
-    final cor = _corDoTipo(context, l.tipo);
-    final detalhe = item.contaNome ?? '';
-
+    final n = grupo.itens.length;
+    final partes = [
+      '$n ${n == 1 ? 'lançamento' : 'lançamentos'}',
+      if (grupo.pendentes > 0)
+        '${grupo.pendentes} ${grupo.pendentes == 1 ? 'pendente' : 'pendentes'}',
+    ];
     return InkWell(
       onTap: aoTocar,
-      onLongPress: aoSegurar,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            IconeCategoria(icone: item.icone, cor: item.cor, tamanho: 42),
+            IconeCategoria(
+              icone: 'bi-credit-card',
+              cor: grupo.cartao.cor,
+              tamanho: 42,
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    l.descricao,
+                    grupo.cartao.nome,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -484,83 +351,23 @@ class _Linha extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 2,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (detalhe.isNotEmpty)
-                        Text(
-                          detalhe,
-                          style: TextStyle(
-                            color: context.corSuave,
-                            fontSize: 12,
-                          ),
-                        ),
-                      if (l.despesaFixa)
-                        Etiqueta(
-                          'Fixa',
-                          cor: Theme.of(context).colorScheme.primary,
-                        ),
-                      if (l.parcelas != null)
-                        Etiqueta(
-                          '${l.parcelas}x',
-                          cor: Theme.of(context).colorScheme.tertiary,
-                        ),
-                    ],
+                  Text(
+                    partes.join(' • '),
+                    style: TextStyle(color: context.corSuave, fontSize: 12),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  (l.tipo == TipoLancamento.despesa ? '- ' : '') +
-                      formatarMoeda(l.valor),
-                  style: TextStyle(
-                    color: cor,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                GestureDetector(
-                  onTap: aoMarcar,
-                  behavior: HitTestBehavior.opaque,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        l.confirmado
-                            ? Icons.check_circle_rounded
-                            : Icons.schedule_rounded,
-                        size: 14,
-                        color: l.confirmado
-                            ? context.corReceita
-                            : context.corPendente,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        l.confirmado
-                            ? (l.tipo == TipoLancamento.receita
-                                  ? 'Recebido'
-                                  : 'Pago')
-                            : 'Pendente',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: l.confirmado
-                              ? context.corSuave
-                              : context.corPendente,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            Text(
+              '- ${formatarMoeda(grupo.total)}',
+              style: TextStyle(
+                color: context.corDespesa,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
             ),
+            Icon(Icons.chevron_right_rounded, color: context.corSuave),
           ],
         ),
       ),

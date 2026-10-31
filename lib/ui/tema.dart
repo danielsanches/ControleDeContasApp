@@ -171,9 +171,13 @@ class FaixaDestaque extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(20),
+    this.cor,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
+
+  /// Cor do degradê; por padrão, o verde da marca.
+  final Color? cor;
 
   @override
   Widget build(BuildContext context) {
@@ -181,14 +185,17 @@ class FaixaDestaque extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Tema.verdeEscuro, Tema.verdeMarca],
+          colors: [
+            cor == null ? Tema.verdeEscuro : Color.lerp(cor, Colors.black, 0.4)!,
+            cor ?? Tema.verdeMarca,
+          ],
         ),
         boxShadow: [
           BoxShadow(
-            color: Tema.verdeMarca.withValues(alpha: 0.28),
+            color: (cor ?? Tema.verdeMarca).withValues(alpha: 0.28),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
