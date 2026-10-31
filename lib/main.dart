@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'app.dart';
+import 'ui/bloqueio.dart';
 import 'ui/home_page.dart';
 import 'ui/lancamentos_page.dart';
 import 'ui/mais_page.dart';
@@ -58,10 +59,12 @@ class ContasSimplesApp extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        builder: (context, child) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: child,
+        builder: (context, child) => BloqueioBiometrico(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: child,
+            ),
           ),
         ),
         home: const Principal(),

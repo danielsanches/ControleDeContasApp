@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import 'util.dart';
 
 import 'backup_page.dart';
 import 'cartoes_page.dart';
@@ -97,7 +98,11 @@ class MaisPage extends StatelessWidget {
           const SizedBox(height: 22),
           grupo('Aparência', [const _SeletorTema()]),
           const SizedBox(height: 22),
-          grupo('Dados', [
+          if (app.seguranca.plataformaSuportada) ...[
+          grupo('Segurança', [const _SeletorBiometria()]),
+          const SizedBox(height: 22),
+        ],
+        grupo('Dados', [
             item(
               Icons.cloud_sync_rounded,
               const Color(0xFF3B82F6),
@@ -194,6 +199,47 @@ class _SeletorTema extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SeletorBiometria extends StatelessWidget {
+  const _SeletorBiometria();
+
+  Future<void> _alternar(BuildContext context, bool ligar) async {
+    final seguranca = app.seguranca;
+    final erro = ligar ? await seguranca.ativar() : await seguranca.desativar();
+    if (erro != null && context.mounted) {
+      mostrarMensagem(context, erro, erro: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: app.seguranca,
+      builder: (context, _) => SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        secondary: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: const Icon(Icons.fingerprint_rounded, color: Color(0xFFEF4444)),
+        ),
+        title: const Text(
+          'Bloquear com biometria',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: const Text(
+          'Pede digital, rosto ou PIN ao abrir o app',
+          style: TextStyle(fontSize: 12),
+        ),
+        value: app.seguranca.ativo,
+        onChanged: (v) => _alternar(context, v),
       ),
     );
   }
