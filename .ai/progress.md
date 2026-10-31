@@ -40,3 +40,15 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Prova (jan/2023 a dez/2027): out/2026 despesas app 14.142,30 x origem 13.557,00; diferenca 585,30 = compras no cartao em out (4.422,82) - pagamentos de fatura em out (3.782,79 + 54,73).
 - "Saldo anterior" -8.599,03 = compras de cartao ate set - pagamentos de fatura ignorados na importacao (= fatura em aberto). Na origem o acumulado e 0,00.
 - Proximo passo (decisao pendente do usuario): contar o gasto do cartao no mes da FATURA (campo `fatura` por compra + dia de fechamento/vencimento por cartao). Exige banco v4, backup com campo opcional e reimportacao da planilha.
+
+## 2026-10-31 — Gasto de cartao pela fatura (banco v4) e base nos relatorios
+- Decisao: compra de cartao guarda o vencimento da fatura (`fatura`); totais, lista, resumo, relatorios e "Pagar fatura" contam por `COALESCE(fatura, data)`. Cartao sem dia de fechamento/vencimento mantem o comportamento antigo (data da compra). Alternativa descartada: manter so data da compra (saldo ficava negativo = fatura em aberto).
+- Calculo: compra ate o dia de fechamento entra na fatura do mes; vencimento no mesmo mes se vence > fecha, senao no seguinte (`faturaDe`). Editar mantem a fatura quando cartao e data nao mudam (preserva a importada). Recorrencia fixa desloca data e fatura juntas (evita duplicatas).
+- Backup versao 1 com campos opcionais `fatura` (data) e `diaFechamento`/`diaVencimento`; backups antigos continuam validos.
+- Conversor da planilha: grava a fatura de cada compra; pagamento de fatura reconhecido pela descricao (cartao + mes): igual ao detalhado = ignorado; valor diferente = mantida so a diferenca como "Ajuste da fatura".
+- Validacao com a planilha: 46 de 60 meses (2023-2027) batem com a aba da conta; out/2026 fecha em 0,00 e saldo anterior = 0,00. Os 14 meses restantes (nov/2026 a dez/2027) divergem so por faturas futuras do Ourocard que a conta da origem ainda nao lista.
+- Relatorios: opcao "Gastos de cartao com base na data da fatura / data da compra" (como no app de origem), salva em `preferencias`. "Data da parcela" nao existe: cada parcela ja e um lancamento com a propria data.
+- Pendencias / proximo passo:
+  - Usuario precisa restaurar o novo `backup_importacao.json` (substitui os dados) e preencher fechamento/vencimento dos cartoes em Mais > Cartoes (Ourocard: fecha 30, vence 10).
+  - Mudar o fechamento/vencimento nao recalcula compras ja lancadas (vale para novas).
+  - Resumo/lista nao tem a opcao fatura x compra (so os relatorios).

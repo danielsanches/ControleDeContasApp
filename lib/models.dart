@@ -342,13 +342,24 @@ class RelEvolucao {
   final RelGrafico mensal;
 }
 
+/// Data usada para contar os gastos de cartão nos relatórios.
+enum BaseCartao {
+  /// Mês do vencimento da fatura (padrão).
+  fatura,
+
+  /// Data da compra (cada parcela, pela sua própria data).
+  compra,
+}
+
 class RelFiltros {
   RelFiltros({
     this.categoriaPaiId,
     this.subCategoriaId,
     this.cartaoId,
     this.confirmado,
+    this.baseCartao = BaseCartao.fatura,
   });
+  BaseCartao baseCartao;
   int? categoriaPaiId;
   int? subCategoriaId;
   int? cartaoId;

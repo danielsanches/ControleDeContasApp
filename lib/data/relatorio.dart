@@ -18,10 +18,14 @@ const _mesesAbrev = [
 ];
 
 class _Linha {
-  _Linha(this.l, this.cat, this.pai);
+  _Linha(this.l, this.cat, this.pai, this.porCompra);
   final Lancamento l;
   final Categoria cat;
   final Categoria? pai;
+  final bool porCompra;
+
+  /// Dia em que o lançamento conta nos gráficos (fatura ou compra, nos cartões).
+  DateTime get dia => porCompra ? l.data : l.dataEfetiva;
 
   int get paiId => cat.paiId ?? cat.id!;
   Categoria get paiCat => pai ?? cat;
@@ -42,12 +46,13 @@ class RelatorioServico {
         c.id!: c,
     };
 
+    final porCompra = filtros.baseCartao == BaseCartao.compra;
+    final dataSql = porCompra ? 'data' : 'COALESCE(fatura, data)';
+
     Future<List<_Linha>> carregar(DateTime de) async {
       final r = await db.query(
         'lancamentos',
-        where:
-            'COALESCE(fatura, data) >= ? AND COALESCE(fatura, data) < ? '
-            'AND categoria_id IS NOT NULL',
+        where: '$dataSql >= ? AND $dataSql < ? AND categoria_id IS NOT NULL',
         whereArgs: [formatarDataIso(de), formatarDataIso(fim)],
       );
       final linhas = <_Linha>[];
@@ -56,7 +61,7 @@ class RelatorioServico {
         final cat = cats[l.categoriaId];
         if (cat == null) continue;
         final pai = cat.paiId != null ? cats[cat.paiId] : null;
-        final linha = _Linha(l, cat, pai);
+        final linha = _Linha(l, cat, pai, porCompra);
         if (_passa(linha, filtros!)) linhas.add(linha);
       }
       return linhas;
@@ -217,9 +222,9 @@ class RelatorioServico {
     ];
     return _porBuckets(linhas, labels, (x) {
       final i = DateTime(
-        x.l.dataEfetiva.year,
-        x.l.dataEfetiva.month,
-        x.l.dataEfetiva.day,
+        x.dia.year,
+        x.dia.month,
+        x.dia.day,
       ).difference(inicio).inDays;
       return i >= 0 && i < dias ? i : -1;
     });
@@ -243,8 +248,8 @@ class RelatorioServico {
     ];
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < semanas.length; i++) {
-        if (!x.l.dataEfetiva.isBefore(semanas[i].$1) &&
-            x.l.dataEfetiva.isBefore(semanas[i].$2)) {
+        if (!x.dia.isBefore(semanas[i].$1) &&
+            x.dia.isBefore(semanas[i].$2)) {
           return i;
         }
       }
@@ -259,8 +264,8 @@ class RelatorioServico {
     final labels = meses.map((m) => _mesesAbrev[m.month - 1]).toList();
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < meses.length; i++) {
-        if (x.l.dataEfetiva.year == meses[i].year &&
-            x.l.dataEfetiva.month == meses[i].month) {
+        if (x.dia.year == meses[i].year &&
+            x.dia.month == meses[i].month) {
           return i;
         }
       }

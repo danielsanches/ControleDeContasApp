@@ -33,8 +33,18 @@ class _RelatoriosPageState extends State<RelatoriosPage>
     super.initState();
   }
 
+  bool _baseLida = false;
+
   @override
   Future<void> carregar() async {
+    if (!_baseLida) {
+      // A escolha "fatura x compra" fica salva no aparelho.
+      final salvo = await app.repo.obterPreferencia(_chaveBase);
+      _filtros.baseCartao = salvo == BaseCartao.compra.name
+          ? BaseCartao.compra
+          : BaseCartao.fatura;
+      _baseLida = true;
+    }
     final rel = await app.relatorio.obter(_ano, _mes, _filtros);
     final cartoes = await app.repo.listarCartoes();
     final pais = await app.repo.listarCategorias(
@@ -54,6 +64,20 @@ class _RelatoriosPageState extends State<RelatoriosPage>
       _filtros.subCategoriaId != null ||
       _filtros.cartaoId != null ||
       _filtros.confirmado != null;
+
+  static const _chaveBase = 'relatorio_base_cartao';
+
+  Future<void> _escolherBase() async {
+    final escolha = await showModalBottomSheet<BaseCartao>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => _BaseCartaoSheet(atual: _filtros.baseCartao),
+    );
+    if (escolha == null || escolha == _filtros.baseCartao) return;
+    _filtros.baseCartao = escolha;
+    await app.repo.salvarPreferencia(_chaveBase, escolha.name);
+    await carregar();
+  }
 
   Future<void> _abrirFiltros() async {
     await showModalBottomSheet<void>(
@@ -118,6 +142,50 @@ class _RelatoriosPageState extends State<RelatoriosPage>
                     carregar();
                   },
                 ),
+                InkWell(
+                  onTap: _escolherBase,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: context.corSuave,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'Gastos de cartão com base na ',
+                              style: TextStyle(
+                                color: context.corSuave,
+                                fontSize: 13,
+                              ),
+                              children: [
+                                TextSpan(
+                                  text:
+                                      _filtros.baseCartao == BaseCartao.fatura
+                                      ? 'data da fatura'
+                                      : 'data da compra',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -610,6 +678,98 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BaseCartaoSheet extends StatelessWidget {
+  const _BaseCartaoSheet({required this.atual});
+  final BaseCartao atual;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget opcao(BaseCartao valor, String titulo, String exemplo) {
+      final selecionada = valor == atual;
+      final esquema = Theme.of(context).colorScheme;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: selecionada
+              ? esquema.primaryContainer.withValues(alpha: 0.5)
+              : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: selecionada ? esquema.primary : esquema.outlineVariant,
+              width: selecionada ? 1.5 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.pop(context, valor),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          titulo,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      if (selecionada)
+                        Icon(Icons.check_rounded, color: esquema.primary),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    exemplo,
+                    style: TextStyle(color: esquema.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Gastos de cartão com base na',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            opcao(
+              BaseCartao.fatura,
+              'Data da fatura',
+              'Exemplo: apenas as compras da fatura que vence em julho entram '
+                  'ao selecionar o período de julho.',
+            ),
+            opcao(
+              BaseCartao.compra,
+              'Data da compra',
+              'Exemplo: todas as compras feitas em julho entram ao selecionar '
+                  'o período de julho (independentemente da fatura). Nas compras '
+                  'parceladas, cada parcela conta na sua própria data.',
+            ),
+          ],
+        ),
       ),
     );
   }
