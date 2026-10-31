@@ -46,6 +46,17 @@ class Repositorio {
         where: 'id = 1',
       );
 
+  // ---------- Preferências ----------
+
+  Future<String?> obterPreferencia(String chave) async {
+    final r = await db.query('preferencias', where: 'chave = ?', whereArgs: [chave]);
+    return r.isEmpty ? null : r.first['valor'] as String;
+  }
+
+  Future<void> salvarPreferencia(String chave, String valor) => db.insert(
+      'preferencias', {'chave': chave, 'valor': valor},
+      conflictAlgorithm: ConflictAlgorithm.replace);
+
   // ---------- Contas ----------
 
   Future<List<Conta>> listarContas({bool incluirArquivadas = false}) async {

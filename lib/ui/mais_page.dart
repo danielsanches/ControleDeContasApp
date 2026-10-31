@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app.dart';
+
 import 'backup_page.dart';
 import 'cartoes_page.dart';
 import 'categorias_page.dart';
@@ -66,6 +68,8 @@ class MaisPage extends StatelessWidget {
               'Despesas no cartão', const CartoesPage()),
         ]),
         const SizedBox(height: 22),
+        grupo('Aparência', [const _SeletorTema()]),
+        const SizedBox(height: 22),
         grupo('Dados', [
           item(Icons.cloud_sync_rounded, const Color(0xFF3B82F6), 'Backup e restauração',
               'Salve ou recupere seus dados', const BackupPage()),
@@ -73,6 +77,63 @@ class MaisPage extends StatelessWidget {
               'Nome e e-mail', const PerfilPage()),
         ]),
       ]),
+    );
+  }
+}
+
+class _SeletorTema extends StatelessWidget {
+  const _SeletorTema();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: app.tema,
+      builder: (context, modo, _) => Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.brightness_6_rounded, color: Color(0xFFF59E0B)),
+            ),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Tema', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                Text('Automático segue o sistema', style: TextStyle(fontSize: 12)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.brightness_auto_rounded),
+                    label: Text('Auto')),
+                ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_rounded),
+                    label: Text('Claro')),
+                ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_rounded),
+                    label: Text('Escuro')),
+              ],
+              selected: {modo},
+              onSelectionChanged: (s) => app.definirTema(s.first),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

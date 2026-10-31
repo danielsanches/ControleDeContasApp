@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import 'data/backup.dart';
 import 'data/banco.dart';
@@ -16,12 +16,27 @@ class App {
   /// Incrementado a cada alteração de dados; as telas escutam para recarregar.
   final ValueNotifier<int> mudancas = ValueNotifier(0);
 
-  static late final App instancia;
+  /// Tema escolhido pelo usuário (automático segue o sistema).
+  final ValueNotifier<ThemeMode> tema = ValueNotifier(ThemeMode.system);
+
+  static late App instancia;
 
   static Future<void> iniciar() async {
     final db = await Banco.abrir();
     instancia = App._(Repositorio(db), RelatorioServico(db), BackupServico(db));
+    final salvo = await instancia.repo.obterPreferencia(_chaveTema);
+    instancia.tema.value = ThemeMode.values.firstWhere(
+      (m) => m.name == salvo,
+      orElse: () => ThemeMode.system,
+    );
   }
+
+  Future<void> definirTema(ThemeMode modo) async {
+    tema.value = modo;
+    await repo.salvarPreferencia(_chaveTema, modo.name);
+  }
+
+  static const _chaveTema = 'tema';
 
   void notificar() => mudancas.value++;
 }

@@ -26,10 +26,13 @@ class Banco {
     final caminho = kIsWeb ? 'contas.db' : p.join(await getDatabasesPath(), 'contas.db');
     final db = await openDatabase(
       caminho,
-      version: 1,
+      version: 2,
       onCreate: (db, _) async {
         await criarEsquema(db);
         await semearPadrao(db, 'Usuário');
+      },
+      onUpgrade: (db, anterior, _) async {
+        if (anterior < 2) await _criarPreferencias(db);
       },
     );
     _db = db;
@@ -39,7 +42,15 @@ class Banco {
   /// Usa um banco já aberto (testes).
   static void usar(Database db) => _db = db;
 
+  /// Preferências do aparelho (ex.: tema). Não entram no backup.
+  static Future<void> _criarPreferencias(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS preferencias (
+        chave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+      )''');
+
   static Future<void> criarEsquema(Database db) async {
+    await _criarPreferencias(db);
     await db.execute('''
       CREATE TABLE usuario (
         id INTEGER PRIMARY KEY CHECK (id = 1),

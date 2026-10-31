@@ -40,26 +40,29 @@ class ContasSimplesApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Contas Simples',
-      debugShowCheckedModeBanner: false,
-      theme: Tema.claro(),
-      darkTheme: Tema.escuro(),
-      themeMode: ThemeMode.system,
-      locale: const Locale('pt', 'BR'),
-      supportedLocales: const [Locale('pt', 'BR')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      builder: (context, child) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: child,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: app.tema,
+      builder: (context, modo, _) => MaterialApp(
+        title: 'Contas Simples',
+        debugShowCheckedModeBanner: false,
+        theme: Tema.claro(),
+        darkTheme: Tema.escuro(),
+        themeMode: modo,
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: child,
+          ),
         ),
+        home: const Principal(),
       ),
-      home: const Principal(),
     );
   }
 }
