@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
 
 import '../app.dart';
@@ -145,15 +146,20 @@ Future<void> mostrarAcoesLancamento(
       await app.repo.alternarPagamento(l.id!);
       app.notificar();
     case 'excluir':
-      if (await confirmar(
-        context,
-        'Excluir lançamento',
-        'Excluir "${l.descricao}"?',
-        acao: 'Excluir',
-      )) {
-        await app.repo.excluirLancamento(l.id!);
-        app.notificar();
-      }
+      await excluirComConfirmacao(context, l);
+  }
+}
+
+/// Pede confirmação e exclui o lançamento.
+Future<void> excluirComConfirmacao(BuildContext context, Lancamento l) async {
+  if (await confirmar(
+    context,
+    'Excluir lançamento',
+    'Excluir "${l.descricao}"?',
+    acao: 'Excluir',
+  )) {
+    await app.repo.excluirLancamento(l.id!);
+    app.notificar();
   }
 }
 
@@ -185,6 +191,8 @@ class ListaPorDia extends StatelessWidget {
                       await app.repo.alternarPagamento(doDia[i].lancamento.id!);
                       app.notificar();
                     },
+                    aoExcluir: () =>
+                        excluirComConfirmacao(context, doDia[i].lancamento),
                   ),
                 ],
               ],
@@ -254,12 +262,14 @@ class LinhaLancamento extends StatelessWidget {
     required this.aoTocar,
     required this.aoSegurar,
     required this.aoMarcar,
+    required this.aoExcluir,
     this.mostrarOrigem = true,
   });
   final LancamentoItem item;
   final VoidCallback aoTocar;
   final VoidCallback aoSegurar;
   final VoidCallback aoMarcar;
+  final VoidCallback aoExcluir;
 
   /// Mostra a conta/cartão abaixo da descrição (some no detalhe do cartão).
   final bool mostrarOrigem;
@@ -269,7 +279,46 @@ class LinhaLancamento extends StatelessWidget {
     final l = item.lancamento;
     final cor = corDoTipo(context, l.tipo);
     final detalhe = mostrarOrigem ? (item.contaNome ?? '') : '';
+    final esquema = Theme.of(context).colorScheme;
 
+    // Deslizar para a esquerda revela: marcar como pago, editar e excluir.
+    return Slidable(
+      key: ValueKey('lancamento-${l.id}'),
+      groupTag: 'lancamentos',
+      endActionPane: ActionPane(
+        motion: const ScrollMotion(),
+        extentRatio: 0.55,
+        children: [
+          SlidableAction(
+            onPressed: (_) => aoMarcar(),
+            backgroundColor: esquema.secondaryContainer,
+            foregroundColor: esquema.onSecondaryContainer,
+            icon: l.confirmado ? Icons.undo_rounded : Icons.thumb_up_alt_rounded,
+          ),
+          SlidableAction(
+            onPressed: (_) => aoTocar(),
+            backgroundColor: esquema.surfaceContainerHighest,
+            foregroundColor: esquema.onSurface,
+            icon: Icons.edit_rounded,
+          ),
+          SlidableAction(
+            onPressed: (_) => aoExcluir(),
+            backgroundColor: esquema.error,
+            foregroundColor: esquema.onError,
+            icon: Icons.delete_rounded,
+          ),
+        ],
+      ),
+      child: _conteudo(context, l, cor, detalhe),
+    );
+  }
+
+  Widget _conteudo(
+    BuildContext context,
+    Lancamento l,
+    Color cor,
+    String detalhe,
+  ) {
     return InkWell(
       onTap: aoTocar,
       onLongPress: aoSegurar,
