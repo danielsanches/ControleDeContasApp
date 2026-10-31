@@ -330,7 +330,7 @@ class Repositorio {
       LEFT JOIN contas co ON co.id = l.conta_id
       LEFT JOIN cartoes ca ON ca.id = l.cartao_id
       WHERE COALESCE(l.fatura, l.data) >= ? AND COALESCE(l.fatura, l.data) < ?
-      ORDER BY l.data DESC, l.id DESC''',
+      ORDER BY l.data ASC, l.id ASC''',
       [_iso(ini), _iso(fim)],
     );
 
@@ -457,8 +457,104 @@ class Repositorio {
     l.fatura = cartao == null ? null : faturaDe(cartao, l.data);
   }
 
-  Future<void> salvarLancamento(Lancamento model) async {
+  static final _sufixoParcela = RegExp(r'^(.*) \((\d+)/(\d+)\)$');
+
+  /// Ocorrências posteriores do mesmo lançamento fixo ou parcelado (já gravado).
+  Future<List<Lancamento>> _posteriores(
+    DatabaseExecutor e,
+    Lancamento ref,
+  ) async {
+    if (ref.id == null) return [];
+    if (ref.despesaFixa) {
+      final r = await e.query(
+        'lancamentos',
+        where: 'despesa_fixa = 1 AND data > ? AND id != ?',
+        whereArgs: [_iso(ref.data), ref.id],
+      );
+      final chave = _chaveRecorrencia(ref);
+      return r
+          .map(Lancamento.deMapa)
+          .where((o) => _chaveRecorrencia(o) == chave)
+          .toList();
+    }
+
+    final m = _sufixoParcela.firstMatch(ref.descricao);
+    if (m == null || (ref.parcelas ?? 1) < 2) return [];
+    final base = m.group(1)!.trim().toLowerCase();
+    final numero = int.parse(m.group(2)!);
+    final r = await e.query(
+      'lancamentos',
+      where: 'parcelas = ? AND despesa_fixa = 0 AND id != ?',
+      whereArgs: [ref.parcelas, ref.id],
+    );
+    return r.map(Lancamento.deMapa).where((o) {
+      final mo = _sufixoParcela.firstMatch(o.descricao);
+      return mo != null &&
+          o.tipo == ref.tipo &&
+          o.contaId == ref.contaId &&
+          o.cartaoId == ref.cartaoId &&
+          o.categoriaId == ref.categoriaId &&
+          mo.group(1)!.trim().toLowerCase() == base &&
+          int.parse(mo.group(2)!) > numero;
+    }).toList();
+  }
+
+  /// Se o lançamento tem ocorrências seguintes (fixo ou parcelas) a que a
+  /// edição possa se estender.
+  Future<bool> temOcorrenciasPosteriores(int id) async {
+    final l = await obterLancamento(id);
+    return l != null && (await _posteriores(db, l)).isNotEmpty;
+  }
+
+  /// Salva o lançamento. Com [proximos], uma edição também vale para as
+  /// ocorrências seguintes: descrição, conta/cartão, categoria e observação
+  /// (e o valor, nos fixos). Datas, numeração das parcelas e situação de cada
+  /// ocorrência ficam como estão.
+  Future<void> salvarLancamento(
+    Lancamento model, {
+    bool proximos = false,
+  }) async {
     await db.transaction((txn) async {
+      if (proximos && model.id != null) {
+        final r = await txn.query(
+          'lancamentos',
+          where: 'id = ?',
+          whereArgs: [model.id],
+        );
+        if (r.isNotEmpty) {
+          final antigo = Lancamento.deMapa(r.first);
+          final cartoes = await _cartoesPorId(txn);
+          final novo = _normalizarPagamento(model.copiar());
+          final base =
+              _sufixoParcela.firstMatch(novo.descricao)?.group(1) ??
+              novo.descricao;
+          for (final o in await _posteriores(txn, antigo)) {
+            final cartaoMudou = o.cartaoId != novo.cartaoId;
+            o
+              ..contaId = novo.contaId
+              ..cartaoId = novo.cartaoId
+              ..categoriaId = novo.categoriaId
+              ..observacao = novo.observacao;
+            if (antigo.despesaFixa) {
+              o
+                ..descricao = novo.descricao
+                ..valor = novo.valor;
+            } else {
+              final n = int.parse(
+                _sufixoParcela.firstMatch(o.descricao)!.group(2)!,
+              );
+              o.descricao = _descricaoComParcela(base, n, o.parcelas!);
+            }
+            if (cartaoMudou) _definirFatura(o, cartoes);
+            await txn.update(
+              'lancamentos',
+              o.paraMapa(),
+              where: 'id = ?',
+              whereArgs: [o.id],
+            );
+          }
+        }
+      }
       final cartoes = await _cartoesPorId(txn);
       if (model.id != null) {
         final atual = _normalizarPagamento(model.copiar());

@@ -57,3 +57,11 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Conversor agrupa categorias soltas em grupos: Carro (por palavras-chave) e Alimentacao, Casa, Lazer e hobbies, Saude, Educacao (por nome exato, em SUBS). A planilha nao traz hierarquia; o agrupamento e palpite pelos nomes, aprovado pelo usuario.
 - Validado: 51 categorias, 29 subcategorias, todos os pais existem; valores dos lancamentos inalterados (so muda a categoria pai).
 - Pendencias: "Financiamento" ficou solto (ambiguo); receitas sem grupos; conversor ainda nao commitado (staged).
+
+## 2026-10-31 — Editar "este e os proximos" (fixos e parcelados)
+- Ao editar lancamento fixo/parcelado com ocorrencias seguintes, o formulario pergunta: apenas este / este e os proximos / cancelar. `salvarLancamento(proximos:)` propaga descricao, conta/cartao, categoria e observacao (valor so nos fixos); datas, numeracao das parcelas e situacao (pago) ficam.
+- Parcelas: valor nao propaga (a ultima parcela absorve arredondamento). Ocorrencias achadas por chave (fixos) ou sufixo "(n/total)" + mesma origem (parcelas).
+- Validado: 3 testes novos (45 passando), analyze limpo. Nao testado em aparelho. Nao commitado.
+
+## 2026-10-31 — Lista de lancamentos em ordem crescente de data
+- A consulta mensal (telas Lancamentos e detalhe da fatura) passou a `data ASC, id ASC`, a pedido do usuario. Reverter: voltar para DESC em repositorio.dart.

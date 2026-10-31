@@ -134,6 +134,30 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     if (d != null) setState(() => _data = d);
   }
 
+  /// true = este e os próximos; false = apenas este; null = cancelar.
+  Future<bool?> _perguntarEscopo() {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: const Text('Este lançamento se repete em outras datas. O que deseja fazer?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Este e os próximos'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Atualizar apenas este'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _salvar({bool criarOutra = false}) async {
     if (!_chave.currentState!.validate()) return;
 
@@ -154,9 +178,17 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
           ? widget.existente!.parcelas
           : ((_parcelado && !_fixa) ? int.tryParse(_parcelas.text) : null);
 
+    var proximos = false;
+    if (_edicao && await app.repo.temOcorrenciasPosteriores(l.id!)) {
+      if (!mounted) return;
+      final escolha = await _perguntarEscopo();
+      if (escolha == null) return;
+      proximos = escolha;
+    }
+
     setState(() => _salvando = true);
     try {
-      await app.repo.salvarLancamento(l);
+      await app.repo.salvarLancamento(l, proximos: proximos);
       app.notificar();
       if (!mounted) return;
       if (criarOutra) {
