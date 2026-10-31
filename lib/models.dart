@@ -72,23 +72,36 @@ class Cartao {
     required this.nome,
     this.cor = '#f97316',
     this.arquivado = false,
+    this.diaFechamento,
+    this.diaVencimento,
   });
   int? id;
   String nome;
   String cor;
   bool arquivado;
 
+  /// Dia do mês em que a fatura fecha e em que vence (opcionais, 1 a 31).
+  /// Sem eles, o gasto do cartão conta na data da compra.
+  int? diaFechamento;
+  int? diaVencimento;
+
+  bool get temFatura => diaFechamento != null && diaVencimento != null;
+
   factory Cartao.deMapa(Map<String, Object?> m) => Cartao(
     id: m['id'] as int,
     nome: m['nome'] as String,
     cor: m['cor'] as String,
     arquivado: m['arquivado'] == 1,
+    diaFechamento: m['dia_fechamento'] as int?,
+    diaVencimento: m['dia_vencimento'] as int?,
   );
 
   Map<String, Object?> paraMapa() => {
     'nome': nome,
     'cor': cor,
     'arquivado': arquivado ? 1 : 0,
+    'dia_fechamento': diaFechamento,
+    'dia_vencimento': diaVencimento,
   };
 }
 
@@ -149,6 +162,7 @@ class Lancamento {
     this.confirmado = true,
     this.despesaFixa = false,
     this.parcelas,
+    this.fatura,
   }) : data = data ?? DateTime.now();
 
   int? id;
@@ -164,6 +178,13 @@ class Lancamento {
   bool despesaFixa;
   int? parcelas;
 
+  /// Vencimento da fatura em que a compra de cartão entra. Quando preenchido,
+  /// é a data usada nos totais mensais (como o pagamento da fatura); senão, [data].
+  DateTime? fatura;
+
+  /// Data que define em qual mês o lançamento conta nos totais.
+  DateTime get dataEfetiva => fatura ?? data;
+
   Lancamento copiar() => Lancamento(
     id: id,
     descricao: descricao,
@@ -177,6 +198,7 @@ class Lancamento {
     confirmado: confirmado,
     despesaFixa: despesaFixa,
     parcelas: parcelas,
+    fatura: fatura,
   );
 
   factory Lancamento.deMapa(Map<String, Object?> m) => Lancamento(
@@ -192,6 +214,7 @@ class Lancamento {
     confirmado: m['confirmado'] == 1,
     despesaFixa: m['despesa_fixa'] == 1,
     parcelas: m['parcelas'] as int?,
+    fatura: m['fatura'] == null ? null : DateTime.parse(m['fatura'] as String),
   );
 
   Map<String, Object?> paraMapa() => {
@@ -206,6 +229,7 @@ class Lancamento {
     'confirmado': confirmado ? 1 : 0,
     'despesa_fixa': despesaFixa ? 1 : 0,
     'parcelas': parcelas,
+    'fatura': fatura == null ? null : formatarDataIso(fatura!),
   };
 }
 
@@ -350,4 +374,41 @@ class Relatorio {
   final RelEvolucao evolucaoReceitas;
 
   int get saldoLiquido => totalReceitas - totalDespesas;
+}
+
+int _diasNoMes(int ano, int mes) => DateTime(ano, mes + 1, 0).day;
+
+/// Vencimento da fatura em que uma compra feita em [data] entra, ou null se o
+/// cartão não tem fechamento/vencimento configurados.
+///
+/// Compras até o dia de fechamento entram na fatura que fecha naquele mês;
+/// depois, na seguinte. Se o vencimento é depois do fechamento, vence no mesmo
+/// mês; senão, no mês seguinte (ex.: fecha dia 30, vence dia 10).
+DateTime? faturaDe(Cartao cartao, DateTime data) {
+  final fecha = cartao.diaFechamento;
+  final vence = cartao.diaVencimento;
+  if (fecha == null || vence == null) return null;
+
+  var mesFechamento = DateTime(data.year, data.month, 1);
+  if (data.day > fecha.clamp(1, _diasNoMes(data.year, data.month))) {
+    mesFechamento = DateTime(data.year, data.month + 1, 1);
+  }
+  final mesVencimento = vence > fecha
+      ? mesFechamento
+      : DateTime(mesFechamento.year, mesFechamento.month + 1, 1);
+  return DateTime(
+    mesVencimento.year,
+    mesVencimento.month,
+    vence.clamp(1, _diasNoMes(mesVencimento.year, mesVencimento.month)),
+  );
+}
+
+/// Data de fechamento da fatura que vence em [vencimento].
+DateTime fechamentoDaFatura(Cartao cartao, DateTime vencimento) {
+  final fecha = cartao.diaFechamento!;
+  final vence = cartao.diaVencimento!;
+  final mes = vence > fecha
+      ? DateTime(vencimento.year, vencimento.month, 1)
+      : DateTime(vencimento.year, vencimento.month - 1, 1);
+  return DateTime(mes.year, mes.month, fecha.clamp(1, _diasNoMes(mes.year, mes.month)));
 }

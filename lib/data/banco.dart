@@ -28,7 +28,7 @@ class Banco {
         : p.join(await getDatabasesPath(), 'contas.db');
     final db = await openDatabase(
       caminho,
-      version: 3,
+      version: 4,
       onCreate: (db, _) async {
         await criarEsquema(db);
         await semearPadrao(db, 'Usuário');
@@ -44,6 +44,12 @@ class Banco {
     if (anterior < 2) await _criarPreferencias(db);
     // v3: a função "transferência" foi removida do app.
     if (anterior < 3) await db.delete('lancamentos', where: 'tipo = 3');
+    // v4: gasto de cartão passa a contar pela fatura (fechamento/vencimento).
+    if (anterior < 4) {
+      await db.execute('ALTER TABLE cartoes ADD COLUMN dia_fechamento INTEGER');
+      await db.execute('ALTER TABLE cartoes ADD COLUMN dia_vencimento INTEGER');
+      await db.execute('ALTER TABLE lancamentos ADD COLUMN fatura TEXT');
+    }
   }
 
   /// Usa um banco já aberto (testes).
@@ -76,7 +82,9 @@ class Banco {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         nome TEXT NOT NULL,
         cor TEXT NOT NULL DEFAULT '#f97316',
-        arquivado INTEGER NOT NULL DEFAULT 0
+        arquivado INTEGER NOT NULL DEFAULT 0,
+        dia_fechamento INTEGER,
+        dia_vencimento INTEGER
       )''');
     await db.execute('''
       CREATE TABLE categorias (
@@ -102,7 +110,8 @@ class Banco {
         observacao TEXT,
         confirmado INTEGER NOT NULL DEFAULT 1,
         despesa_fixa INTEGER NOT NULL DEFAULT 0,
-        parcelas INTEGER
+        parcelas INTEGER,
+        fatura TEXT
       )''');
     await db.execute('CREATE INDEX ix_lanc_data ON lancamentos(data)');
   }

@@ -137,6 +137,18 @@ class _Cabecalho extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final emAberto = grupo.pendentes > 0;
+    final cartao = grupo.cartao;
+    // Vencimento da fatura do mês exibido (só com fechamento/vencimento).
+    final vencimento = cartao.temFatura
+        ? DateTime(
+            ano,
+            mes,
+            cartao.diaVencimento!.clamp(1, DateTime(ano, mes + 1, 0).day),
+          )
+        : null;
+    final fechamento = vencimento == null
+        ? null
+        : fechamentoDaFatura(cartao, vencimento);
     return FaixaDestaque(
       cor: corDe(grupo.cartao.cor),
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -176,10 +188,17 @@ class _Cabecalho extends StatelessWidget {
                 ),
             ],
           ),
+          if (fechamento != null && vencimento != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Fechou em ${_dm(fechamento)} • Vence em ${_dm(vencimento)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
           const SizedBox(height: 16),
-          const Text(
-            'Total lançado no mês',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
+          Text(
+            grupo.cartao.temFatura ? 'Valor da fatura' : 'Total lançado no mês',
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -213,6 +232,9 @@ class _Cabecalho extends StatelessWidget {
     );
   }
 }
+
+String _dm(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 
 class _Mini extends StatelessWidget {
   const _Mini({required this.titulo, required this.valor, required this.icone});

@@ -16,6 +16,8 @@ void main() {
     );
     await db.execute(
         'CREATE TABLE lancamentos (id INTEGER PRIMARY KEY, descricao TEXT, tipo INTEGER)');
+    // O passo v4 (executado em seguida) acrescenta colunas nas duas tabelas.
+    await db.execute('CREATE TABLE cartoes (id INTEGER PRIMARY KEY, nome TEXT)');
     await db.insert('lancamentos', {'descricao': 'Mercado', 'tipo': 1});
     await db.insert('lancamentos', {'descricao': 'Salario', 'tipo': 2});
     await db.insert('lancamentos', {'descricao': 'Pix', 'tipo': 3});

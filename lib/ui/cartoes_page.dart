@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../data/repositorio.dart';
@@ -33,7 +34,29 @@ class _CartoesPageState extends State<CartoesPage>
   Future<void> _editar([Cartao? cartao]) async {
     final nome = TextEditingController(text: cartao?.nome ?? '');
     var cor = cartao?.cor ?? '#f97316';
+    final fecha = TextEditingController(
+      text: cartao?.diaFechamento?.toString() ?? '',
+    );
+    final vence = TextEditingController(
+      text: cartao?.diaVencimento?.toString() ?? '',
+    );
     final chave = GlobalKey<FormState>();
+
+    String? validarDia(String? v) {
+      final t = (v ?? '').trim();
+      if (t.isEmpty) return null;
+      final n = int.tryParse(t);
+      return (n == null || n < 1 || n > 31) ? 'Dia de 1 a 31' : null;
+    }
+
+    // Fechamento e vencimento andam juntos: ou os dois, ou nenhum.
+    String? exigirPar(String? v, TextEditingController outro) {
+      final erro = validarDia(v);
+      if (erro != null) return erro;
+      final preenchido = (v ?? '').trim().isNotEmpty;
+      final outroPreenchido = outro.text.trim().isNotEmpty;
+      return (preenchido != outroPreenchido) ? 'Informe os dois dias' : null;
+    }
 
     final ok = await showDialog<bool>(
       context: context,
@@ -51,6 +74,44 @@ class _CartoesPageState extends State<CartoesPage>
                   decoration: const InputDecoration(labelText: 'Nome'),
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: fecha,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: const InputDecoration(
+                          labelText: 'Fecha dia',
+                        ),
+                        validator: (v) => exigirPar(v, vence),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: vence,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: const InputDecoration(
+                          labelText: 'Vence dia',
+                        ),
+                        validator: (v) => exigirPar(v, fecha),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Opcional. Com os dois dias, o gasto conta no mês da fatura. '
+                    'Vale para novas compras.',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 SeletorCor(
@@ -78,7 +139,13 @@ class _CartoesPageState extends State<CartoesPage>
     if (ok != true) return;
 
     await app.repo.salvarCartao(
-      Cartao(id: cartao?.id, nome: nome.text.trim(), cor: cor),
+      Cartao(
+        id: cartao?.id,
+        nome: nome.text.trim(),
+        cor: cor,
+        diaFechamento: int.tryParse(fecha.text.trim()),
+        diaVencimento: int.tryParse(vence.text.trim()),
+      ),
     );
     app.notificar();
   }
@@ -117,7 +184,13 @@ class _CartoesPageState extends State<CartoesPage>
                 c.nome,
                 style: c.arquivado ? const TextStyle(color: Colors.grey) : null,
               ),
-              subtitle: c.arquivado ? const Text('Arquivado') : null,
+              subtitle: Text(
+                [
+                  if (c.temFatura)
+                    'Fecha dia ${c.diaFechamento} • vence dia ${c.diaVencimento}',
+                  if (c.arquivado) 'Arquivado',
+                ].join(' • '),
+              ),
               onTap: () => _editar(c),
               trailing: PopupMenuButton<String>(
                 onSelected: (v) async {

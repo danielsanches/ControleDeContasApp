@@ -130,7 +130,12 @@ class Repositorio {
     } else {
       await db.update(
         'cartoes',
-        {'nome': c.nome, 'cor': c.cor},
+        {
+          'nome': c.nome,
+          'cor': c.cor,
+          'dia_fechamento': c.diaFechamento,
+          'dia_vencimento': c.diaVencimento,
+        },
         where: 'id = ?',
         whereArgs: [c.id],
       );
@@ -296,7 +301,8 @@ class Repositorio {
     final r = await db.rawQuery(
       '''
       SELECT tipo, SUM(valor) AS total FROM lancamentos
-      WHERE data >= ? AND data < ? GROUP BY tipo''',
+      WHERE COALESCE(fatura, data) >= ? AND COALESCE(fatura, data) < ?
+      GROUP BY tipo''',
       [_iso(ini), _iso(fim)],
     );
     int soma(TipoLancamento t) => r
@@ -323,7 +329,7 @@ class Repositorio {
       LEFT JOIN categorias c ON c.id = l.categoria_id
       LEFT JOIN contas co ON co.id = l.conta_id
       LEFT JOIN cartoes ca ON ca.id = l.cartao_id
-      WHERE l.data >= ? AND l.data < ?
+      WHERE COALESCE(l.fatura, l.data) >= ? AND COALESCE(l.fatura, l.data) < ?
       ORDER BY l.data DESC, l.id DESC''',
       [_iso(ini), _iso(fim)],
     );
@@ -364,13 +370,14 @@ class Repositorio {
     final ant = await db.rawQuery(
       '''
       SELECT COALESCE(SUM(CASE tipo WHEN 2 THEN valor WHEN 1 THEN -valor ELSE 0 END), 0) AS s
-      FROM lancamentos WHERE data < ?''',
+      FROM lancamentos WHERE COALESCE(fatura, data) < ?''',
       [_iso(ini)],
     );
     final mes = await db.rawQuery(
       '''
       SELECT tipo, confirmado, SUM(valor) AS total FROM lancamentos
-      WHERE data >= ? AND data < ? GROUP BY tipo, confirmado''',
+      WHERE COALESCE(fatura, data) >= ? AND COALESCE(fatura, data) < ?
+      GROUP BY tipo, confirmado''',
       [_iso(ini), _iso(fim)],
     );
 
@@ -439,10 +446,39 @@ class Repositorio {
     return ok.isNotEmpty ? (null, id) : (null, null);
   }
 
+  Future<Map<int, Cartao>> _cartoesPorId(DatabaseExecutor e) async => {
+    for (final c in (await e.query('cartoes')).map(Cartao.deMapa)) c.id!: c,
+  };
+
+  /// Define a fatura de uma compra de cartão (null sem cartão ou sem
+  /// fechamento/vencimento configurados no cartão).
+  void _definirFatura(Lancamento l, Map<int, Cartao> cartoes) {
+    final cartao = l.cartaoId == null ? null : cartoes[l.cartaoId];
+    l.fatura = cartao == null ? null : faturaDe(cartao, l.data);
+  }
+
   Future<void> salvarLancamento(Lancamento model) async {
     await db.transaction((txn) async {
+      final cartoes = await _cartoesPorId(txn);
       if (model.id != null) {
         final atual = _normalizarPagamento(model.copiar());
+        // Mesmo cartão e mesma data: mantém a fatura já gravada (ex.: importada).
+        final antigo = await txn.query(
+          'lancamentos',
+          where: 'id = ?',
+          whereArgs: [model.id],
+        );
+        final anterior = antigo.isEmpty ? null : Lancamento.deMapa(antigo.first);
+        final mantem =
+            anterior != null &&
+            anterior.fatura != null &&
+            anterior.cartaoId == atual.cartaoId &&
+            formatarDataIso(anterior.data) == formatarDataIso(atual.data);
+        if (mantem) {
+          atual.fatura = anterior.fatura;
+        } else {
+          _definirFatura(atual, cartoes);
+        }
         await txn.update(
           'lancamentos',
           atual.paraMapa(),
@@ -460,6 +496,7 @@ class Repositorio {
           l.valor = _valorDaParcela(model.valor, n, total);
           l.data = somarMeses(model.data, n - 1);
           l.descricao = _descricaoComParcela(model.descricao, n, total);
+          _definirFatura(l, cartoes);
           await txn.insert('lancamentos', l.paraMapa());
         }
       } else if (model.despesaFixa) {
@@ -469,11 +506,13 @@ class Repositorio {
           l.parcelas = null;
           l.data = somarMeses(model.data, mes);
           l.confirmado = mes == 0 && model.confirmado;
+          _definirFatura(l, cartoes);
           await txn.insert('lancamentos', l.paraMapa());
         }
       } else {
         final l = _normalizarPagamento(model.copiar());
         if ((model.parcelas ?? 1) <= 1) l.parcelas = null;
+        _definirFatura(l, cartoes);
         await txn.insert('lancamentos', l.paraMapa());
       }
     });
@@ -519,19 +558,24 @@ class Repositorio {
 
     await db.transaction((txn) async {
       for (final grupo in grupos.values) {
+        // Conta pelo mês efetivo (a fatura, quando houver), como os totais.
         final temNoMes = grupo.any(
-          (l) => !l.data.isBefore(ini) && l.data.isBefore(fim),
+          (l) => !l.dataEfetiva.isBefore(ini) && l.dataEfetiva.isBefore(fim),
         );
         if (temNoMes) continue;
 
-        grupo.sort((a, b) => a.data.compareTo(b.data));
+        grupo.sort((a, b) => a.dataEfetiva.compareTo(b.dataEfetiva));
         final modelo = grupo.first;
-        final meses =
-            (ini.year - modelo.data.year) * 12 + ini.month - modelo.data.month;
+        final base = modelo.dataEfetiva;
+        final meses = (ini.year - base.year) * 12 + ini.month - base.month;
         final novo = Lancamento(
           descricao: modelo.descricao,
           valor: modelo.valor,
           data: somarMeses(modelo.data, meses),
+          // Desloca data e fatura juntas, para o novo item cair em [ini].
+          fatura: modelo.fatura == null
+              ? null
+              : somarMeses(modelo.fatura!, meses),
           tipo: modelo.tipo,
           contaId: modelo.contaId,
           cartaoId: modelo.cartaoId,
@@ -557,7 +601,9 @@ class Repositorio {
       final pendentes = await txn.query(
         'lancamentos',
         columns: ['id'],
-        where: 'cartao_id = ? AND confirmado = 0 AND data >= ? AND data < ?',
+        where:
+            'cartao_id = ? AND confirmado = 0 AND '
+            'COALESCE(fatura, data) >= ? AND COALESCE(fatura, data) < ?',
         whereArgs: [cartaoId, _iso(ini), _iso(fim)],
       );
       final ids = pendentes.map((r) => r['id'] as int).toList();

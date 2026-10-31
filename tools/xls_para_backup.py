@@ -13,6 +13,9 @@ Layout esperado (uma linha de cabecalho por aba):
   * demais  = cartoes (nome da aba = nome do cartao).
               Colunas: Data | Descricao | Categoria | Valor | Fatura | Tags | Info
 
+Fatura: cada compra de cartao recebe o mes da fatura (coluna "Fatura", ex. Fevereiro/2023).
+O app conta o gasto do cartao nesse mes, como o app de origem (que conta ao pagar a fatura).
+
 Regras para nao duplicar valores:
   * "Pagamento de fatura" na conta, quando o valor fecha com o total de alguma fatura de
     uma aba de cartao, e ignorado (as compras ja entram detalhadas pelo cartao).
@@ -79,6 +82,19 @@ PALAVRAS = [
     ("material", ("bi-book", "#7c3aed")),
 ]
 
+MESES = {"janeiro": 1, "fevereiro": 2, "março": 3, "marco": 3, "abril": 4, "maio": 5,
+         "junho": 6, "julho": 7, "agosto": 8, "setembro": 9, "outubro": 10,
+         "novembro": 11, "dezembro": 12}
+
+
+def fatura_iso(texto):
+    """'Fevereiro/2023' -> '2023-02-01' (None se nao reconhecer)."""
+    partes = str(texto).split("/")
+    if len(partes) != 2 or partes[0].strip().lower() not in MESES or not partes[1].strip().isdigit():
+        return None
+    return "%s-%02d-01" % (partes[1].strip(), MESES[partes[0].strip().lower()])
+
+
 CORES_CARTAO = ["#f97316", "#7c3aed", "#3b82f6", "#22c55e", "#ef4444", "#06b6d4"]
 
 
@@ -126,27 +142,56 @@ def main():
 
     # Total de cada fatura por cartao, para detectar pagamentos duplicados.
     totais_fatura = set()
-    for _, linhas in abas_cartao:
+    por_cartao_mes = {}  # (cartao em minusculas, "AAAA-MM") -> total da fatura
+    for nome_cartao, linhas in abas_cartao:
         soma = collections.defaultdict(float)
         for r in linhas:
             if limpar(r[2]) or not limpar(r[1]).lower().startswith("fatura"):
                 soma[str(r[4])] += r[3]
         totais_fatura.update(round(v, 2) for v in soma.values())
+        for rotulo, total in soma.items():
+            iso = fatura_iso(rotulo)
+            if iso:
+                por_cartao_mes[(nome_cartao.lower(), iso[:7])] = total
 
     def duplicado(valor):
         return any(abs(t - valor) < 0.05 for t in totais_fatura)
 
-    brutos = []  # (data, descricao, categoria, valor, confirmado, conta, cartao, observacao)
+    def fatura_da_descricao(desc):
+        """'Pagamento de fatura - BB - Fevereiro de 2023' -> (cartao, 'AAAA-MM') se existir na planilha."""
+        partes = [p.strip() for p in desc.split(" - ")]
+        if len(partes) < 3:
+            return None
+        palavras = partes[-1].lower().replace(" de ", " ").split()
+        if len(palavras) != 2 or palavras[0] not in MESES or not palavras[1].isdigit():
+            return None
+        chave = (partes[1].lower(), "%s-%02d" % (palavras[1], MESES[palavras[0]]))
+        return chave if chave in por_cartao_mes else None
+
+    brutos = []  # (data, descricao, categoria, valor, confirmado, conta, cartao, observacao, fatura)
     ignorados = collections.Counter()
 
     for r in linhas_conta:
         cat = limpar(r[2])
-        if cat == "Pagamento de fatura" and duplicado(float(r[3])):
-            ignorados["pagamento de fatura duplicado (compras ja detalhadas nos cartoes)"] += 1
-            continue
+        desc = limpar(r[1])
+        if desc.lower().startswith("pagamento de fatura"):
+            valor = float(r[3])
+            if duplicado(valor):
+                ignorados["pagamento de fatura duplicado (compras ja detalhadas nos cartoes)"] += 1
+                continue
+            chave = fatura_da_descricao(desc)
+            if chave:  # mesma fatura, valor um pouco diferente: lanca so a diferenca
+                ignorados["pagamento de fatura de valor diferente do detalhado (mantida a diferenca)"] += 1
+                diferenca = round(abs(valor) - abs(por_cartao_mes[chave]), 2)
+                if abs(diferenca) >= 0.01:
+                    brutos.append((r[0], "Ajuste da fatura %s %s" % (chave[0].upper(), chave[1]),
+                                   "Outros" if diferenca > 0 else "Outras receitas",
+                                   -diferenca,  # pagou a mais = despesa; a menos = receita
+                                   True, nome_conta, None, "Diferenca entre o pagamento e o detalhado", None))
+                continue
         obs = limpar(r[5]) if limpar(r[5]) else None
         brutos.append((r[0], limpar(r[1]), cat, float(r[3]), limpar(r[4]).lower() == "pago",
-                       nome_conta, None, obs))
+                       nome_conta, None, obs, None))
 
     for cartao, linhas in abas_cartao:
         for r in linhas:
@@ -163,7 +208,7 @@ def main():
                 partes.append(limpar(r[6]))
             confirmado = datetime.datetime.strptime(str(r[0]).strip(), "%d.%m.%Y") <= hoje
             brutos.append((r[0], limpar(r[1]), cat, float(r[3]), confirmado,
-                           None, cartao, " • ".join(partes) or None))
+                           None, cartao, " • ".join(partes) or None, fatura_iso(r[4])))
 
     # Tipo de cada categoria pelo sinal dos valores.
     uso = collections.defaultdict(lambda: [0, 0])
@@ -176,7 +221,7 @@ def main():
 
     lancamentos = []
     ajustes = 0
-    for data, desc, cat, valor, confirmado, conta, cartao, obs in brutos:
+    for data, desc, cat, valor, confirmado, conta, cartao, obs, fatura in brutos:
         tipo = "Receita" if valor > 0 else "Despesa"
         if cat and tipo_cat[cat] != tipo:  # sinal contrario ao da categoria
             cat = "Outras receitas" if tipo == "Receita" else "Outros"
@@ -199,6 +244,7 @@ def main():
             "confirmado": confirmado,
             "despesaFixa": False,
             "parcelas": parcelas,
+            "fatura": fatura,
         })
 
     usadas = sorted({l["categoriaNome"] for l in lancamentos if l["categoriaNome"]})
@@ -215,7 +261,8 @@ def main():
         "exportadoEm": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "usuario": {"nomeUsuario": "usuario", "nomeExibicao": nome_conta, "email": ""},
         "contas": [{"nome": nome_conta, "saldoInicial": 0, "arquivada": False}],
-        "cartoes": [{"nome": c, "corIcone": CORES_CARTAO[i % len(CORES_CARTAO)], "arquivado": False}
+        "cartoes": [{"nome": c, "corIcone": CORES_CARTAO[i % len(CORES_CARTAO)], "arquivado": False,
+                     "diaFechamento": None, "diaVencimento": None}
                     for i, (c, _) in enumerate(abas_cartao)],
         "categorias": categorias,
         "lancamentos": lancamentos,

@@ -45,7 +45,9 @@ class RelatorioServico {
     Future<List<_Linha>> carregar(DateTime de) async {
       final r = await db.query(
         'lancamentos',
-        where: 'data >= ? AND data < ? AND categoria_id IS NOT NULL',
+        where:
+            'COALESCE(fatura, data) >= ? AND COALESCE(fatura, data) < ? '
+            'AND categoria_id IS NOT NULL',
         whereArgs: [formatarDataIso(de), formatarDataIso(fim)],
       );
       final linhas = <_Linha>[];
@@ -215,9 +217,9 @@ class RelatorioServico {
     ];
     return _porBuckets(linhas, labels, (x) {
       final i = DateTime(
-        x.l.data.year,
-        x.l.data.month,
-        x.l.data.day,
+        x.l.dataEfetiva.year,
+        x.l.dataEfetiva.month,
+        x.l.dataEfetiva.day,
       ).difference(inicio).inDays;
       return i >= 0 && i < dias ? i : -1;
     });
@@ -241,8 +243,8 @@ class RelatorioServico {
     ];
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < semanas.length; i++) {
-        if (!x.l.data.isBefore(semanas[i].$1) &&
-            x.l.data.isBefore(semanas[i].$2)) {
+        if (!x.l.dataEfetiva.isBefore(semanas[i].$1) &&
+            x.l.dataEfetiva.isBefore(semanas[i].$2)) {
           return i;
         }
       }
@@ -257,8 +259,8 @@ class RelatorioServico {
     final labels = meses.map((m) => _mesesAbrev[m.month - 1]).toList();
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < meses.length; i++) {
-        if (x.l.data.year == meses[i].year &&
-            x.l.data.month == meses[i].month) {
+        if (x.l.dataEfetiva.year == meses[i].year &&
+            x.l.dataEfetiva.month == meses[i].month) {
           return i;
         }
       }

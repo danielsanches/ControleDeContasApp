@@ -63,7 +63,13 @@ class BackupServico {
       ],
       'cartoes': [
         for (final c in cartoes)
-          {'nome': c.nome, 'corIcone': c.cor, 'arquivado': c.arquivado},
+          {
+            'nome': c.nome,
+            'corIcone': c.cor,
+            'arquivado': c.arquivado,
+            'diaFechamento': c.diaFechamento,
+            'diaVencimento': c.diaVencimento,
+          },
       ],
       'categorias': [
         for (final c in categorias)
@@ -91,6 +97,7 @@ class BackupServico {
             'confirmado': l.confirmado,
             'despesaFixa': l.despesaFixa,
             'parcelas': l.parcelas,
+            'fatura': l.fatura == null ? null : formatarDataIso(l.fatura!),
           },
       ],
     };
@@ -144,6 +151,8 @@ class BackupServico {
             nome: c['nome'],
             cor: c['corIcone'] ?? '#f97316',
             arquivado: c['arquivado'] == true,
+            diaFechamento: c['diaFechamento'],
+            diaVencimento: c['diaVencimento'],
           ).paraMapa(),
         );
       }
@@ -197,6 +206,9 @@ class BackupServico {
             confirmado: l['confirmado'] != false,
             despesaFixa: l['despesaFixa'] == true,
             parcelas: l['parcelas'],
+            fatura: l['fatura'] == null
+                ? null
+                : DateTime.parse(l['fatura'] as String),
           ).paraMapa(),
         );
       }
