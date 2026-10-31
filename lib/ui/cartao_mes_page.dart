@@ -44,6 +44,41 @@ class _CartaoMesPageState extends State<CartaoMesPage>
     carregar();
   }
 
+  Future<void> _pagarFatura(GrupoCartao grupo) async {
+    final n = grupo.pendentes;
+    final confirmou = await confirmar(
+      context,
+      'Pagar fatura',
+      'Marcar como pagas as $n ${n == 1 ? 'compra pendente' : 'compras pendentes'} '
+          '(${formatarMoeda(grupo.totalPendente)}) de ${widget.cartao.nome} '
+          'em ${nomeMes(_mes)} de $_ano?',
+      acao: 'Pagar fatura',
+    );
+    if (!confirmou) return;
+
+    final ids = await app.repo.pagarFaturaDoMes(widget.cartao.id!, _ano, _mes);
+    app.notificar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            ids.length == 1
+                ? 'Fatura paga (1 compra).'
+                : 'Fatura paga (${ids.length} compras).',
+          ),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () async {
+              await app.repo.marcarPendentes(ids);
+              app.notificar();
+            },
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final grupo = _grupo;
@@ -56,6 +91,16 @@ class _CartaoMesPageState extends State<CartaoMesPage>
               children: [
                 SeletorMes(ano: _ano, mes: _mes, aoMudar: _trocarMes),
                 _Cabecalho(grupo: grupo, ano: _ano, mes: _mes),
+                if (grupo.pendentes > 0) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => _pagarFatura(grupo),
+                    icon: const Icon(Icons.payments_rounded),
+                    label: Text(
+                      'Pagar fatura • ${formatarMoeda(grupo.totalPendente)}',
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 if (grupo.itens.isEmpty)
                   Padding(

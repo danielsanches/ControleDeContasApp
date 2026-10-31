@@ -548,6 +548,45 @@ class Repositorio {
   String _chaveRecorrencia(Lancamento l) =>
       '${l.tipo.valor}|${l.descricao.trim().toLowerCase()}|${l.valor}|${l.contaId}|${l.cartaoId}|${l.categoriaId}';
 
+  /// Marca como pagas todas as compras pendentes do cartão no mês.
+  /// Devolve os ids alterados (para permitir desfazer).
+  Future<List<int>> pagarFaturaDoMes(int cartaoId, int ano, int mes) async {
+    final ini = inicioDoMes(ano, mes);
+    final fim = DateTime(ano, mes + 1, 1);
+    return db.transaction((txn) async {
+      final pendentes = await txn.query(
+        'lancamentos',
+        columns: ['id'],
+        where: 'cartao_id = ? AND confirmado = 0 AND data >= ? AND data < ?',
+        whereArgs: [cartaoId, _iso(ini), _iso(fim)],
+      );
+      final ids = pendentes.map((r) => r['id'] as int).toList();
+      for (final id in ids) {
+        await txn.update(
+          'lancamentos',
+          {'confirmado': 1},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+      return ids;
+    });
+  }
+
+  /// Volta a pendente os lançamentos informados (desfaz [pagarFaturaDoMes]).
+  Future<void> marcarPendentes(List<int> ids) async {
+    await db.transaction((txn) async {
+      for (final id in ids) {
+        await txn.update(
+          'lancamentos',
+          {'confirmado': 0},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+  }
+
   Future<void> excluirLancamento(int id) =>
       db.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
 
