@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'app.dart';
+import 'data/backup_tarefa.dart';
 import 'ui/bloqueio.dart';
 import 'ui/home_page.dart';
 import 'ui/lancamentos_page.dart';
@@ -37,6 +38,21 @@ Future<void> main() async {
     return;
   }
   runApp(const ContasSimplesApp());
+  _backupSemanal();
+}
+
+/// Registra a tarefa em segundo plano e, como garantia (o sistema pode atrasá-la),
+/// faz o backup ao abrir o app se estiver vencido. Falhas ficam na tela de backup.
+Future<void> _backupSemanal() async {
+  if (!backupAutomaticoDisponivel) return;
+  try {
+    await iniciarTarefaDeBackup();
+    final e = await app.automatico.estado();
+    if (e.ativo) {
+      await agendarBackupSemanal(true);
+      await app.automatico.executarSeVencido();
+    }
+  } catch (_) {}
 }
 
 class ContasSimplesApp extends StatelessWidget {

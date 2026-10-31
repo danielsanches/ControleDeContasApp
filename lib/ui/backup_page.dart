@@ -10,7 +10,11 @@ import 'package:share_plus/share_plus.dart';
 import 'dart:io';
 
 import '../app.dart';
+import '../data/backup_automatico.dart';
+import '../data/backup_tarefa.dart';
+import '../data/destino_plataforma.dart';
 import '../data/repositorio.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class BackupPage extends StatefulWidget {
@@ -22,6 +26,43 @@ class BackupPage extends StatefulWidget {
 
 class _BackupPageState extends State<BackupPage> {
   bool _ocupado = false;
+  EstadoBackupAuto? _auto;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarAuto();
+  }
+
+  Future<void> _carregarAuto() async {
+    if (!backupAutomaticoDisponivel) return;
+    final e = await app.automatico.estado();
+    if (mounted) setState(() => _auto = e);
+  }
+
+  /// Escolhe (ou troca) a pasta e liga o backup semanal. A pasta pode estar
+  /// sincronizada pelo Google Drive ou OneDrive.
+  Future<void> _escolherPasta() => _executar(() async {
+    final pasta = await escolherPastaSaf();
+    if (pasta == null) return;
+    await app.automatico.definirPasta(pasta.uri, pasta.nome);
+    await agendarBackupSemanal(true);
+    await app.automatico.executar();
+    await _carregarAuto();
+    if (mounted) mostrarMensagem(context, 'Backup automático ligado.');
+  });
+
+  Future<void> _backupAgora() => _executar(() async {
+    await app.automatico.executar();
+    await _carregarAuto();
+    if (mounted) mostrarMensagem(context, 'Backup salvo na pasta.');
+  });
+
+  Future<void> _desligarAuto() => _executar(() async {
+    await app.automatico.desativar();
+    await agendarBackupSemanal(false);
+    await _carregarAuto();
+  });
 
   String get _nomeArquivo {
     final n = DateTime.now();
@@ -85,6 +126,76 @@ class _BackupPageState extends State<BackupPage> {
     if (mounted) mostrarMensagem(context, 'Backup restaurado com sucesso.');
   });
 
+  Widget _cartaoAutomatico(EstadoBackupAuto e) {
+    final ultimo = e.ultimo == null
+        ? 'Ainda não houve backup.'
+        : 'Último backup: ${formatarData(e.ultimo!)} às '
+              '${e.ultimo!.hour.toString().padLeft(2, '0')}:'
+              '${e.ultimo!.minute.toString().padLeft(2, '0')}.';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Backup automático semanal',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              e.ativo
+                  ? 'Pasta: ${e.nomePasta ?? ''}\n$ultimo\n'
+                        'Guarda os ${BackupAutomatico.manter} backups mais recentes.'
+                  : 'Escolha uma pasta (por exemplo, uma pasta sincronizada pelo '
+                        'Google Drive ou OneDrive) e o app grava um backup por semana nela.',
+            ),
+            if (e.atrasado)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Backup atrasado. Alguns aparelhos adiam tarefas em segundo '
+                  'plano; abra o app ou use "Fazer backup agora".',
+                  style: TextStyle(color: context.corDespesa),
+                ),
+              ),
+            if (e.erro != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Último erro: ${e.erro}',
+                  style: TextStyle(color: context.corDespesa),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _ocupado ? null : _escolherPasta,
+                  icon: const Icon(Icons.folder_open),
+                  label: Text(e.ativo ? 'Trocar pasta' : 'Escolher pasta'),
+                ),
+                if (e.ativo) ...[
+                  OutlinedButton.icon(
+                    onPressed: _ocupado ? null : _backupAgora,
+                    icon: const Icon(Icons.backup),
+                    label: const Text('Fazer backup agora'),
+                  ),
+                  TextButton(
+                    onPressed: _ocupado ? null : _desligarAuto,
+                    child: const Text('Desligar'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -126,6 +237,10 @@ class _BackupPageState extends State<BackupPage> {
               ),
             ),
           ),
+          if (backupAutomaticoDisponivel && _auto != null) ...[
+            const SizedBox(height: 12),
+            _cartaoAutomatico(_auto!),
+          ],
           const SizedBox(height: 12),
           Card(
             child: Padding(

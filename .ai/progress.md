@@ -65,3 +65,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 
 ## 2026-10-31 — Lista de lancamentos em ordem crescente de data
 - A consulta mensal (telas Lancamentos e detalhe da fatura) passou a `data ASC, id ASC`, a pedido do usuario. Reverter: voltar para DESC em repositorio.dart.
+
+## 2026-10-31 — Backup automatico semanal em pasta (Android)
+- Em Backup e restauracao (so Android): usuario escolhe pasta via SAF (pode ser pasta sincronizada do Drive/OneDrive), liga o backup semanal, ve "ultimo backup" e aviso de atraso (>9 dias) ou erro; "Fazer backup agora" e "Desligar". Guarda os 8 mais recentes (contas-simples-AAAA-MM-DD.json), sem tocar em outros arquivos da pasta.
+- Agendamento: workmanager (periodico 7 dias, sem hora exata) + garantia ao abrir o app (backup se ultimo >= 6 dias). Pacotes: saf_util, saf_stream, workmanager. saf_stream usa dart:ffi, entao o acesso SAF fica atras de import condicional (destino_plataforma.dart) para nao quebrar a web.
+- Validado: 5 testes com destino falso (50 passando), analyze limpo, builds APK e web ok. NAO testado em aparelho: permissao persistente da pasta, gravacao em pasta do Drive/OneDrive e execucao da tarefa em segundo plano (fabricantes podem adiar).
+- Backup continua sem criptografia (JSON); nao commitado.
