@@ -34,3 +34,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
   - Dia de fechamento/vencimento por cartao para o total bater com a fatura do banco.
   - Saldo inicial das contas nao entra no saldo do resumo (herdado do web).
   - Repositorio sem remoto Git; APK assinado com chave de debug; icone com 106 px.
+
+## 2026-10-31 — Diagnostico: saldo de out/2026 negativo apos importar a planilha
+- Causa: o app conta a compra de cartao na data da compra; o app de origem conta o gasto quando a fatura e paga (vencimento). Nao ha lancamento errado.
+- Prova (jan/2023 a dez/2027): out/2026 despesas app 14.142,30 x origem 13.557,00; diferenca 585,30 = compras no cartao em out (4.422,82) - pagamentos de fatura em out (3.782,79 + 54,73).
+- "Saldo anterior" -8.599,03 = compras de cartao ate set - pagamentos de fatura ignorados na importacao (= fatura em aberto). Na origem o acumulado e 0,00.
+- Proximo passo (decisao pendente do usuario): contar o gasto do cartao no mes da FATURA (campo `fatura` por compra + dia de fechamento/vencimento por cartao). Exige banco v4, backup com campo opcional e reimportacao da planilha.
