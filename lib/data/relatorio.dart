@@ -122,7 +122,9 @@ class RelatorioServico {
         final c = b.l.valor.compareTo(a.l.valor);
         return c != 0 ? c : a.l.descricao.compareTo(b.l.descricao);
       });
-    return lista.map((x) => RelLancamento(x.l.descricao, x.l.valor)).toList();
+    return lista
+        .map((x) => RelLancamento(x.l.descricaoExibicao, x.l.valor))
+        .toList();
   }
 
   List<RelCategoria> _agrupar(List<_Linha> linhas, int total) {

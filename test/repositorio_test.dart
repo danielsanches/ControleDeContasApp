@@ -53,7 +53,7 @@ void main() {
     final fev = await repo.listarLancamentos(2026, 2, null);
     final mar = await repo.listarLancamentos(2026, 3, null);
     expect(jan.itens.single.lancamento.valor, 3333);
-    expect(jan.itens.single.lancamento.descricao, 'Geladeira (1/3)');
+    expect(jan.itens.single.lancamento.descricaoExibicao, 'Geladeira (1/3)');
     // 31/01 + 1 mês = 28/02 (limita ao fim do mês)
     expect(fev.itens.single.lancamento.data, DateTime(2026, 2, 28));
     expect(mar.itens.single.lancamento.valor, 3334);

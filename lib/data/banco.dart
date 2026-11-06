@@ -28,7 +28,7 @@ class Banco {
         : p.join(await getDatabasesPath(), 'contas.db');
     final db = await openDatabase(
       caminho,
-      version: 4,
+      version: 5,
       onCreate: (db, _) async {
         await criarEsquema(db);
         await semearPadrao(db, 'Usuário');
@@ -50,6 +50,66 @@ class Banco {
       await db.execute('ALTER TABLE cartoes ADD COLUMN dia_vencimento INTEGER');
       await db.execute('ALTER TABLE lancamentos ADD COLUMN fatura TEXT');
     }
+    // v5: série e número da parcela em campos próprios (antes, a parcela ia
+    // na descrição: "Notebook (2/12)"); meses excluídos de fixos.
+    if (anterior < 5) {
+      await db.execute('ALTER TABLE lancamentos ADD COLUMN parcela INTEGER');
+      await db.execute('ALTER TABLE lancamentos ADD COLUMN serie INTEGER');
+      await _criarRecorrenciasExcluidas(db);
+      await _criarIndiceSerie(db);
+      await atribuirSeries(db);
+    }
+  }
+
+  static Future<void> _criarIndiceSerie(Database db) => db.execute(
+    'CREATE INDEX IF NOT EXISTS ix_lanc_serie ON lancamentos(serie)',
+  );
+
+  /// Dá série (e número da parcela) a fixos e parcelas que ainda não têm:
+  /// dados de versões antigas e de backups sem esses campos.
+  /// Fixos: mesma série se tipo, descrição, origem e categoria iguais.
+  /// Parcelas: tira "(n/total)" da descrição; mesma série se, além disso,
+  /// o total e o mês da 1ª parcela baterem. Parcela sem o sufixo fica avulsa.
+  static Future<void> atribuirSeries(DatabaseExecutor db) async {
+    final linhas = await db.query(
+      'lancamentos',
+      where: 'serie IS NULL AND (despesa_fixa = 1 OR parcelas > 1)',
+      orderBy: 'data, id',
+    );
+    if (linhas.isEmpty) return;
+    final max = await db.rawQuery(
+      'SELECT COALESCE(MAX(serie), 0) AS m FROM lancamentos',
+    );
+    var proxima = (max.first['m'] as int) + 1;
+    final series = <String, int>{};
+
+    for (final r in linhas) {
+      final origem =
+          '${r['tipo']}|${r['conta_id']}|${r['cartao_id']}|${r['categoria_id']}';
+      var descricao = r['descricao'] as String;
+      int? parcela;
+      final String chave;
+      if (r['despesa_fixa'] == 1) {
+        chave = 'f|$origem|${descricao.trim().toLowerCase()}';
+      } else {
+        final total = r['parcelas'] as int;
+        (descricao, parcela) = separarParcela(descricao, total);
+        if (parcela == null) continue;
+        final data = DateTime.parse(r['data'] as String);
+        final inicio = data.year * 12 + data.month - parcela;
+        chave = 'p|$origem|${descricao.toLowerCase()}|$total|$inicio';
+      }
+      await db.update(
+        'lancamentos',
+        {
+          'serie': series.putIfAbsent(chave, () => proxima++),
+          'parcela': parcela,
+          'descricao': descricao,
+        },
+        where: 'id = ?',
+        whereArgs: [r['id']],
+      );
+    }
   }
 
   /// Usa um banco já aberto (testes).
@@ -62,8 +122,19 @@ class Banco {
         valor TEXT NOT NULL
       )''');
 
+  /// Meses ('AAAA-MM') excluídos de uma série de fixos, para não serem
+  /// recriados. Com [proximos], vale também para os meses seguintes (série
+  /// encerrada).
+  static Future<void> _criarRecorrenciasExcluidas(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS recorrencias_excluidas (
+        serie INTEGER NOT NULL,
+        mes TEXT NOT NULL,
+        proximos INTEGER NOT NULL DEFAULT 0
+      )''');
+
   static Future<void> criarEsquema(Database db) async {
     await _criarPreferencias(db);
+    await _criarRecorrenciasExcluidas(db);
     await db.execute('''
       CREATE TABLE usuario (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -111,9 +182,12 @@ class Banco {
         confirmado INTEGER NOT NULL DEFAULT 1,
         despesa_fixa INTEGER NOT NULL DEFAULT 0,
         parcelas INTEGER,
-        fatura TEXT
+        fatura TEXT,
+        parcela INTEGER,
+        serie INTEGER
       )''');
     await db.execute('CREATE INDEX ix_lanc_data ON lancamentos(data)');
+    await _criarIndiceSerie(db);
   }
 
   /// Cria usuário, conta e categorias iniciais (mesmos padrões do sistema web).

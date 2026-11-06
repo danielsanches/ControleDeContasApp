@@ -162,6 +162,8 @@ class Lancamento {
     this.confirmado = true,
     this.despesaFixa = false,
     this.parcelas,
+    this.parcela,
+    this.serie,
     this.fatura,
   }) : data = data ?? DateTime.now();
 
@@ -176,7 +178,15 @@ class Lancamento {
   String? observacao;
   bool confirmado;
   bool despesaFixa;
+  /// Total de parcelas (compra parcelada).
   int? parcelas;
+
+  /// Número desta parcela (1..[parcelas]).
+  int? parcela;
+
+  /// Série a que pertence (todas as ocorrências de um fixo ou as parcelas de
+  /// uma compra). Null em lançamento avulso.
+  int? serie;
 
   /// Vencimento da fatura em que a compra de cartão entra. Quando preenchido,
   /// é a data usada nos totais mensais (como o pagamento da fatura); senão, [data].
@@ -184,6 +194,16 @@ class Lancamento {
 
   /// Data que define em qual mês o lançamento conta nos totais.
   DateTime get dataEfetiva => fatura ?? data;
+
+  /// "2/12" numa parcela; null nos demais.
+  String? get numeroParcela =>
+      parcela != null && parcelas != null ? '$parcela/$parcelas' : null;
+
+  /// Descrição com o número da parcela, ex.: "Notebook (2/12)".
+  String get descricaoExibicao {
+    final n = numeroParcela;
+    return n == null ? descricao : '$descricao ($n)';
+  }
 
   Lancamento copiar() => Lancamento(
     id: id,
@@ -198,6 +218,8 @@ class Lancamento {
     confirmado: confirmado,
     despesaFixa: despesaFixa,
     parcelas: parcelas,
+    parcela: parcela,
+    serie: serie,
     fatura: fatura,
   );
 
@@ -214,6 +236,8 @@ class Lancamento {
     confirmado: m['confirmado'] == 1,
     despesaFixa: m['despesa_fixa'] == 1,
     parcelas: m['parcelas'] as int?,
+    parcela: m['parcela'] as int?,
+    serie: m['serie'] as int?,
     fatura: m['fatura'] == null ? null : DateTime.parse(m['fatura'] as String),
   );
 
@@ -229,8 +253,24 @@ class Lancamento {
     'confirmado': confirmado ? 1 : 0,
     'despesa_fixa': despesaFixa ? 1 : 0,
     'parcelas': parcelas,
+    'parcela': parcela,
+    'serie': serie,
     'fatura': fatura == null ? null : formatarDataIso(fatura!),
   };
+}
+
+final _sufixoParcela = RegExp(r'^(.*) \((\d+)/(\d+)\)$');
+
+/// Separa "Notebook (2/12)" em ("Notebook", 2), se o total bater com
+/// [parcelas]. Sem sufixo válido, devolve a descrição e null.
+(String, int?) separarParcela(String descricao, int? parcelas) {
+  final m = _sufixoParcela.firstMatch(descricao.trim());
+  if (m == null || parcelas == null || int.parse(m.group(3)!) != parcelas) {
+    return (descricao, null);
+  }
+  final n = int.parse(m.group(2)!);
+  if (n < 1 || n > parcelas) return (descricao, null);
+  return (m.group(1)!.trim(), n);
 }
 
 String formatarDataIso(DateTime d) =>

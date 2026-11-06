@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../models.dart';
+import 'banco.dart';
 import 'repositorio.dart';
 
 /// Backup em JSON, no mesmo formato (versão 1) exportado pelo sistema web.
@@ -24,6 +25,7 @@ class BackupServico {
       'lancamentos',
       orderBy: 'id',
     )).map(Lancamento.deMapa).toList();
+    final excluidas = await db.query('recorrencias_excluidas');
 
     String? nome<T>(
       Iterable<T> itens,
@@ -86,7 +88,8 @@ class BackupServico {
       'lancamentos': [
         for (final l in lancamentos)
           {
-            'descricao': l.descricao,
+            // Com "(n/total)", como no sistema web e no conversor de planilha.
+            'descricao': l.descricaoExibicao,
             'valor': _paraDecimal(l.valor),
             'data': '${formatarDataIso(l.data)}T00:00:00',
             'tipo': l.tipo.nomeBackup,
@@ -98,6 +101,16 @@ class BackupServico {
             'despesaFixa': l.despesaFixa,
             'parcelas': l.parcelas,
             'fatura': l.fatura == null ? null : formatarDataIso(l.fatura!),
+            'serie': l.serie,
+          },
+      ],
+      // Meses excluídos de lançamentos fixos (só deste app).
+      'recorrenciasExcluidas': [
+        for (final e in excluidas)
+          {
+            'serie': e['serie'],
+            'mes': e['mes'],
+            'proximos': e['proximos'] == 1,
           },
       ],
     };
@@ -120,6 +133,7 @@ class BackupServico {
 
     await db.transaction((txn) async {
       await txn.delete('lancamentos');
+      await txn.delete('recorrencias_excluidas');
       await txn.delete('categorias');
       await txn.delete('cartoes');
       await txn.delete('contas');
@@ -192,10 +206,19 @@ class BackupServico {
         // Transferências (sistema web antigo) não existem mais; não afetam totais.
         if (l['tipo'] == 'Transferencia') continue;
         final data = DateTime.parse(l['data'] as String);
+        // Backup deste app traz a série: separa já o "(n/total)". Sem ela
+        // (versões antigas, sistema web, conversor), [Banco.atribuirSeries]
+        // agrupa depois.
+        final serie = l['serie'] as int?;
+        final (descricao, parcela) = serie == null
+            ? (l['descricao'] as String, null)
+            : separarParcela(l['descricao'] as String, l['parcelas'] as int?);
         await txn.insert(
           'lancamentos',
           Lancamento(
-            descricao: l['descricao'],
+            descricao: descricao,
+            parcela: parcela,
+            serie: serie,
             valor: _paraCentavos(l['valor']),
             data: DateTime(data.year, data.month, data.day),
             tipo: TipoLancamento.deNomeBackup(l['tipo']),
@@ -212,6 +235,17 @@ class BackupServico {
           ).paraMapa(),
         );
       }
+
+      for (final e
+          in (dados['recorrenciasExcluidas'] as List? ?? [])
+              .cast<Map<String, dynamic>>()) {
+        await txn.insert('recorrencias_excluidas', {
+          'serie': e['serie'],
+          'mes': e['mes'],
+          'proximos': e['proximos'] == true ? 1 : 0,
+        });
+      }
+      await Banco.atribuirSeries(txn);
     });
   }
 }

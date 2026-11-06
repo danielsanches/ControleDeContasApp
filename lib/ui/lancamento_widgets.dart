@@ -102,7 +102,7 @@ Future<void> mostrarAcoesLancamento(
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                l.descricao,
+                l.descricaoExibicao,
                 style: Theme.of(c).textTheme.titleMedium,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -150,17 +150,29 @@ Future<void> mostrarAcoesLancamento(
   }
 }
 
-/// Pede confirmação e exclui o lançamento.
+/// Pede confirmação e exclui o lançamento. Se ele se repete (fixo ou
+/// parcelas seguintes), pergunta se exclui só este ou também os próximos.
 Future<void> excluirComConfirmacao(BuildContext context, Lancamento l) async {
-  if (await confirmar(
+  final repete =
+      l.despesaFixa ||
+      ((l.parcelas ?? 1) > 1 &&
+          await app.repo.temOcorrenciasPosteriores(l.id!));
+  if (!context.mounted) return;
+  var proximos = false;
+  if (repete) {
+    final escolha = await perguntarEscopo(context, acao: 'Excluir');
+    if (escolha == null) return;
+    proximos = escolha;
+  } else if (!await confirmar(
     context,
     'Excluir lançamento',
-    'Excluir "${l.descricao}"?',
+    'Excluir "${l.descricaoExibicao}"?',
     acao: 'Excluir',
   )) {
-    await app.repo.excluirLancamento(l.id!);
-    app.notificar();
+    return;
   }
+  await app.repo.excluirLancamento(l.id!, proximos: proximos);
+  app.notificar();
 }
 
 /// Lista de lançamentos agrupada por dia, com os cartões arredondados.
@@ -362,7 +374,7 @@ class LinhaLancamento extends StatelessWidget {
                         ),
                       if (l.parcelas != null)
                         Etiqueta(
-                          '${l.parcelas}x',
+                          l.numeroParcela ?? '${l.parcelas}x',
                           cor: Theme.of(context).colorScheme.tertiary,
                         ),
                     ],

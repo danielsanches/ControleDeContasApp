@@ -77,3 +77,19 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Correcao: `_chaveRecorrencia` sem o valor (tipo, descricao, conta/cartao, categoria). Mudar a descricao "apenas este" ainda quebra a serie (sem id de serie no banco).
 - Lancamentos vindos do conversor xls entram com despesaFixa=false, entao nunca mostram o dialogo.
 - Validado: teste novo (53 passando), analyze limpo. Nao testado em aparelho.
+
+## 2026-11-06 — Excluir "apenas este / este e os proximos"
+- Excluir fixo (sempre) ou parcela com parcelas seguintes pergunta o alcance, como na edicao (dialogo comum `perguntarEscopo` em util.dart).
+- Banco v5: tabela `recorrencias_excluidas` (serie: tipo, descricao em minusculas, conta, cartao, categoria + mes 'AAAA-MM' + proximos). `garantirRecorrenciasFixasNoMes` nao recria mes excluido nem serie encerrada (antes, mes excluido voltava ao abrir o mes).
+- Editar "este e os proximos" que muda a serie: a antiga e encerrada no mes editado (evita duplicar) e as exclusoes seguintes passam para a nova.
+- Backup exporta/restaura `recorrenciasExcluidas` (por nomes de conta/cartao/categoria).
+- Pendente: editar "apenas este" mudando descricao/categoria/origem de um fixo ainda cria serie nova (item avulso vira fixo proprio e pode gerar meses seguintes).
+- Validado: 6 testes novos (59 passando), analyze limpo. Nao testado em aparelho; nao commitado.
+
+## 2026-11-06 — Serie e numero da parcela em campos proprios (banco v5)
+- `lancamentos` ganhou `serie` (id da serie de um fixo ou de uma compra parcelada) e `parcela` (numero; `parcelas` segue sendo o total). A descricao fica limpa ("Teste"); a tela mostra a etiqueta "2/12" e `descricaoExibicao` ("Teste (2/12)") em relatorio, menu e confirmacao de exclusao. O formulario mostra "Parcela 2 de 12".
+- "Este e os proximos" (editar/excluir) e a geracao mensal de fixos usam a serie, nao mais descricao/origem/categoria: editar qualquer campo "apenas este" mantem o item na serie e nao gera duplicatas. Geracao de mes novo: datas da 1a ocorrencia, demais campos da mais recente.
+- `recorrencias_excluidas` passou a ser (serie, mes, proximos); substitui a versao por campos da entrada anterior (nunca saiu em APK).
+- Migracao v5 (`Banco.atribuirSeries`): tira "(n/total)" da descricao; fixos agrupados por tipo+descricao+origem+categoria; parcelas tambem por total e mes da 1a parcela (compras iguais em meses diferentes ficam separadas). Parcela sem sufixo fica avulsa.
+- Backup: descricao sai com "(n/total)" (compativel com sistema web e conversor) + `serie`; restauracao sem `serie` passa por `atribuirSeries`.
+- Validado: 62 testes, analyze limpo. Nao testado em aparelho com dados reais; nao commitado.

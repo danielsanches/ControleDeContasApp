@@ -203,3 +203,30 @@ Future<bool> confirmar(
   );
   return r ?? false;
 }
+
+/// Pergunta o alcance de uma ação num lançamento que se repete.
+/// true = este e os próximos; false = apenas este; null = cancelar.
+Future<bool?> perguntarEscopo(BuildContext context, {required String acao}) {
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      content: const Text(
+        'Este lançamento se repete em outras datas. O que deseja fazer?',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Este e os próximos'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text('$acao apenas este'),
+        ),
+      ],
+    ),
+  );
+}

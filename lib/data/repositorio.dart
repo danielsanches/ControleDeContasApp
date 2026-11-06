@@ -457,46 +457,32 @@ class Repositorio {
     l.fatura = cartao == null ? null : faturaDe(cartao, l.data);
   }
 
-  static final _sufixoParcela = RegExp(r'^(.*) \((\d+)/(\d+)\)$');
-
-  /// Ocorrências posteriores do mesmo lançamento fixo ou parcelado (já gravado).
+  /// Ocorrências posteriores da mesma série (fixo ou parcelas), já gravadas.
   Future<List<Lancamento>> _posteriores(
     DatabaseExecutor e,
     Lancamento ref,
   ) async {
-    if (ref.id == null) return [];
-    if (ref.despesaFixa) {
-      final r = await e.query(
-        'lancamentos',
-        where: 'despesa_fixa = 1 AND data > ? AND id != ?',
-        whereArgs: [_iso(ref.data), ref.id],
-      );
-      final chave = _chaveRecorrencia(ref);
-      return r
-          .map(Lancamento.deMapa)
-          .where((o) => _chaveRecorrencia(o) == chave)
-          .toList();
-    }
+    if (ref.id == null || ref.serie == null) return [];
+    final r = ref.parcela != null
+        ? await e.query(
+            'lancamentos',
+            where: 'serie = ? AND parcela > ? AND id != ?',
+            whereArgs: [ref.serie, ref.parcela, ref.id],
+          )
+        : await e.query(
+            'lancamentos',
+            where: 'serie = ? AND data > ? AND id != ?',
+            whereArgs: [ref.serie, _iso(ref.data), ref.id],
+          );
+    return r.map(Lancamento.deMapa).toList();
+  }
 
-    final m = _sufixoParcela.firstMatch(ref.descricao);
-    if (m == null || (ref.parcelas ?? 1) < 2) return [];
-    final base = m.group(1)!.trim().toLowerCase();
-    final numero = int.parse(m.group(2)!);
-    final r = await e.query(
-      'lancamentos',
-      where: 'parcelas = ? AND despesa_fixa = 0 AND id != ?',
-      whereArgs: [ref.parcelas, ref.id],
+  /// Número para uma série nova.
+  Future<int> _novaSerie(DatabaseExecutor e) async {
+    final r = await e.rawQuery(
+      'SELECT COALESCE(MAX(serie), 0) + 1 AS n FROM lancamentos',
     );
-    return r.map(Lancamento.deMapa).where((o) {
-      final mo = _sufixoParcela.firstMatch(o.descricao);
-      return mo != null &&
-          o.tipo == ref.tipo &&
-          o.contaId == ref.contaId &&
-          o.cartaoId == ref.cartaoId &&
-          o.categoriaId == ref.categoriaId &&
-          mo.group(1)!.trim().toLowerCase() == base &&
-          int.parse(mo.group(2)!) > numero;
-    }).toList();
+    return r.first['n'] as int;
   }
 
   /// Se o lançamento tem ocorrências seguintes (fixo ou parcelas) a que a
@@ -525,26 +511,16 @@ class Repositorio {
           final antigo = Lancamento.deMapa(r.first);
           final cartoes = await _cartoesPorId(txn);
           final novo = _normalizarPagamento(model.copiar());
-          final base =
-              _sufixoParcela.firstMatch(novo.descricao)?.group(1) ??
-              novo.descricao;
           for (final o in await _posteriores(txn, antigo)) {
             final cartaoMudou = o.cartaoId != novo.cartaoId;
             o
+              ..descricao = novo.descricao
               ..contaId = novo.contaId
               ..cartaoId = novo.cartaoId
               ..categoriaId = novo.categoriaId
               ..observacao = novo.observacao;
-            if (antigo.despesaFixa) {
-              o
-                ..descricao = novo.descricao
-                ..valor = novo.valor;
-            } else {
-              final n = int.parse(
-                _sufixoParcela.firstMatch(o.descricao)!.group(2)!,
-              );
-              o.descricao = _descricaoComParcela(base, n, o.parcelas!);
-            }
+            // Parcelas mantêm o próprio valor (a última absorve o arredondamento).
+            if (antigo.despesaFixa) o.valor = novo.valor;
             if (cartaoMudou) _definirFatura(o, cartoes);
             await txn.update(
               'lancamentos',
@@ -558,6 +534,12 @@ class Repositorio {
       final cartoes = await _cartoesPorId(txn);
       if (model.id != null) {
         final atual = _normalizarPagamento(model.copiar());
+        // Virou fixo: série própria. Deixou de ser fixo (e não é parcela): sai.
+        if (atual.despesaFixa && atual.serie == null) {
+          atual.serie = await _novaSerie(txn);
+        } else if (!atual.despesaFixa && atual.parcela == null) {
+          atual.serie = null;
+        }
         // Mesmo cartão e mesma data: mantém a fatura já gravada (ex.: importada).
         final antigo = await txn.query(
           'lancamentos',
@@ -586,20 +568,26 @@ class Repositorio {
         if (total < 2 || total > 120) {
           throw RegraNegocioException('Informe entre 2 e 120 parcelas.');
         }
+        final serie = await _novaSerie(txn);
         for (var n = 1; n <= total; n++) {
           final l = _normalizarPagamento(model.copiar());
           l.parcelas = total;
+          l.parcela = n;
+          l.serie = serie;
           l.valor = _valorDaParcela(model.valor, n, total);
           l.data = somarMeses(model.data, n - 1);
-          l.descricao = _descricaoComParcela(model.descricao, n, total);
+          l.descricao = model.descricao.trim();
           _definirFatura(l, cartoes);
           await txn.insert('lancamentos', l.paraMapa());
         }
       } else if (model.despesaFixa) {
+        final serie = await _novaSerie(txn);
         for (var mes = 0; mes < _mesesRecorrenciaFixa; mes++) {
           final l = _normalizarPagamento(model.copiar());
           l.despesaFixa = true;
           l.parcelas = null;
+          l.parcela = null;
+          l.serie = serie;
           l.data = somarMeses(model.data, mes);
           l.confirmado = mes == 0 && model.confirmado;
           _definirFatura(l, cartoes);
@@ -608,6 +596,9 @@ class Repositorio {
       } else {
         final l = _normalizarPagamento(model.copiar());
         if ((model.parcelas ?? 1) <= 1) l.parcelas = null;
+        l
+          ..parcela = null
+          ..serie = null;
         _definirFatura(l, cartoes);
         await txn.insert('lancamentos', l.paraMapa());
       }
@@ -633,12 +624,6 @@ class Repositorio {
     return numero < qtd ? base : total - base * (qtd - 1);
   }
 
-  String _descricaoComParcela(String descricao, int numero, int total) {
-    final texto = descricao.trim();
-    final sufixo = ' ($numero/$total)';
-    return texto.contains(sufixo) ? texto : texto + sufixo;
-  }
-
   Future<void> garantirRecorrenciasFixasNoMes(int ano, int mes) async {
     final ini = inicioDoMes(ano, mes);
     final fim = DateTime(ano, mes + 1, 1);
@@ -646,14 +631,22 @@ class Repositorio {
     final r = await db.query('lancamentos', where: 'despesa_fixa = 1');
     if (r.isEmpty) return;
 
-    final fixos = r.map(Lancamento.deMapa).toList();
-    final grupos = <String, List<Lancamento>>{};
-    for (final l in fixos) {
-      grupos.putIfAbsent(_chaveRecorrencia(l), () => []).add(l);
+    final alvo = _mes(ini);
+    final excluidas = {
+      for (final e in await db.query('recorrencias_excluidas'))
+        if (e['mes'] == alvo ||
+            (e['proximos'] == 1 && (e['mes'] as String).compareTo(alvo) <= 0))
+          e['serie'] as int,
+    };
+    final grupos = <int, List<Lancamento>>{};
+    for (final l in r.map(Lancamento.deMapa)) {
+      if (l.serie != null) grupos.putIfAbsent(l.serie!, () => []).add(l);
     }
 
     await db.transaction((txn) async {
-      for (final grupo in grupos.values) {
+      for (final MapEntry(key: serie, value: grupo) in grupos.entries) {
+        // Mês (ou série) excluído pelo usuário: não recria.
+        if (excluidas.contains(serie)) continue;
         // Conta pelo mês efetivo (a fatura, quando houver), como os totais.
         final temNoMes = grupo.any(
           (l) => !l.dataEfetiva.isBefore(ini) && l.dataEfetiva.isBefore(fim),
@@ -661,19 +654,22 @@ class Repositorio {
         if (temNoMes) continue;
 
         grupo.sort((a, b) => a.dataEfetiva.compareTo(b.dataEfetiva));
-        final modelo = grupo.first;
-        final base = modelo.dataEfetiva;
+        // Datas a partir da 1ª ocorrência (mantém o dia do mês); o resto vem
+        // da ocorrência mais recente (edições "este e os próximos").
+        final inicio = grupo.first;
+        final modelo = grupo.last;
+        final base = inicio.dataEfetiva;
         final meses = (ini.year - base.year) * 12 + ini.month - base.month;
         // Recorrência só segue para a frente: nada antes do início.
         if (meses < 0) continue;
         final novo = Lancamento(
           descricao: modelo.descricao,
           valor: modelo.valor,
-          data: somarMeses(modelo.data, meses),
+          data: somarMeses(inicio.data, meses),
           // Desloca data e fatura juntas, para o novo item cair em [ini].
-          fatura: modelo.fatura == null
+          fatura: inicio.fatura == null
               ? null
-              : somarMeses(modelo.fatura!, meses),
+              : somarMeses(inicio.fatura!, meses),
           tipo: modelo.tipo,
           contaId: modelo.contaId,
           cartaoId: modelo.cartaoId,
@@ -681,16 +677,31 @@ class Repositorio {
           observacao: modelo.observacao,
           confirmado: false,
           despesaFixa: true,
+          serie: serie,
         );
         await txn.insert('lancamentos', novo.paraMapa());
       }
     });
   }
 
-  /// Identifica a série de um fixo. Sem o valor: um mês com valor diferente
-  /// (ex.: conta de luz editada "apenas este") continua na mesma série.
-  String _chaveRecorrencia(Lancamento l) =>
-      '${l.tipo.valor}|${l.descricao.trim().toLowerCase()}|${l.contaId}|${l.cartaoId}|${l.categoriaId}';
+  static String _mes(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
+
+  /// Registra que o mês [mes] (e, com [proximos], os seguintes) da série de
+  /// [l] foi excluído, para não ser recriado.
+  Future<void> _registrarExclusao(
+    DatabaseExecutor e,
+    Lancamento l,
+    DateTime mes, {
+    required bool proximos,
+  }) async {
+    if (l.serie == null) return;
+    await e.insert('recorrencias_excluidas', {
+      'serie': l.serie,
+      'mes': _mes(mes),
+      'proximos': proximos ? 1 : 0,
+    });
+  }
 
   /// Marca como pagas todas as compras pendentes do cartão no mês.
   /// Devolve os ids alterados (para permitir desfazer).
@@ -733,8 +744,32 @@ class Repositorio {
     });
   }
 
-  Future<void> excluirLancamento(int id) =>
-      db.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
+  /// Exclui o lançamento. Com [proximos], também as ocorrências seguintes
+  /// (fixo ou parcelas). Num fixo, a exclusão fica registrada para o mês (ou,
+  /// com [proximos], a série dali em diante) não ser recriado.
+  Future<void> excluirLancamento(int id, {bool proximos = false}) =>
+      db.transaction((txn) async {
+        final r = await txn.query(
+          'lancamentos',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        if (r.isEmpty) return;
+        final l = Lancamento.deMapa(r.first);
+        if (proximos) {
+          for (final o in await _posteriores(txn, l)) {
+            await txn.delete(
+              'lancamentos',
+              where: 'id = ?',
+              whereArgs: [o.id],
+            );
+          }
+        }
+        if (l.despesaFixa) {
+          await _registrarExclusao(txn, l, l.dataEfetiva, proximos: proximos);
+        }
+        await txn.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
+      });
 
   Future<void> alternarPagamento(int id) => db.rawUpdate(
     'UPDATE lancamentos SET confirmado = 1 - confirmado WHERE id = ?',

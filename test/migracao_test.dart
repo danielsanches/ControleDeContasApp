@@ -15,7 +15,9 @@ void main() {
       options: OpenDatabaseOptions(singleInstance: false, version: 1),
     );
     await db.execute(
-        'CREATE TABLE lancamentos (id INTEGER PRIMARY KEY, descricao TEXT, tipo INTEGER)');
+        'CREATE TABLE lancamentos (id INTEGER PRIMARY KEY, descricao TEXT, '
+        'tipo INTEGER, data TEXT, conta_id INTEGER, cartao_id INTEGER, '
+        'categoria_id INTEGER, despesa_fixa INTEGER DEFAULT 0, parcelas INTEGER)');
     // O passo v4 (executado em seguida) acrescenta colunas nas duas tabelas.
     await db.execute('CREATE TABLE cartoes (id INTEGER PRIMARY KEY, nome TEXT)');
     await db.insert('lancamentos', {'descricao': 'Mercado', 'tipo': 1});

@@ -214,7 +214,9 @@ void main() {
     );
     await db.execute('CREATE TABLE cartoes (id INTEGER PRIMARY KEY, nome TEXT)');
     await db.execute(
-      'CREATE TABLE lancamentos (id INTEGER PRIMARY KEY, descricao TEXT, tipo INTEGER)',
+      'CREATE TABLE lancamentos (id INTEGER PRIMARY KEY, descricao TEXT, '
+      'tipo INTEGER, data TEXT, conta_id INTEGER, cartao_id INTEGER, '
+      'categoria_id INTEGER, despesa_fixa INTEGER DEFAULT 0, parcelas INTEGER)',
     );
     await db.insert('cartoes', {'nome': 'BB'});
     await db.insert('lancamentos', {'descricao': 'A', 'tipo': 1});

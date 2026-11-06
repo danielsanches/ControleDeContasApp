@@ -113,7 +113,8 @@ void main() {
       ),
     );
     var l = await todos();
-    expect(l.map((x) => x.descricao), [
+    expect(l.map((x) => x.descricao).toSet(), {'Notebook'});
+    expect(l.map((x) => x.descricaoExibicao), [
       'Notebook (1/3)',
       'Notebook (2/3)',
       'Notebook (3/3)',
@@ -121,12 +122,12 @@ void main() {
     final nova = cats.last;
     await app.repo.salvarLancamento(
       l[1].copiar()
-        ..descricao = 'Laptop (2/3)'
+        ..descricao = 'Laptop'
         ..categoriaId = nova.id,
       proximos: true,
     );
     l = await todos();
-    expect(l.map((x) => x.descricao), [
+    expect(l.map((x) => x.descricaoExibicao), [
       'Notebook (1/3)',
       'Laptop (2/3)',
       'Laptop (3/3)',
