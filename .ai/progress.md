@@ -71,3 +71,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Agendamento: workmanager (periodico 7 dias, sem hora exata) + garantia ao abrir o app (backup se ultimo >= 6 dias). Pacotes: saf_util, saf_stream, workmanager. saf_stream usa dart:ffi, entao o acesso SAF fica atras de import condicional (destino_plataforma.dart) para nao quebrar a web.
 - Validado: 5 testes com destino falso (50 passando), analyze limpo, builds APK e web ok. NAO testado em aparelho: permissao persistente da pasta, gravacao em pasta do Drive/OneDrive e execucao da tarefa em segundo plano (fabricantes podem adiar).
 - Backup continua sem criptografia (JSON); nao commitado.
+
+## 2026-11-06 — Dialogo "este e os proximos" sumia em fixo com valor alterado
+- Causa: a chave da serie de fixos incluia o valor; editar um mes "apenas este" mudando o valor tirava o item da serie (sem dialogo ao reeditar) e `garantirRecorrenciasFixasNoMes` passava a duplicar esse item nos meses visitados.
+- Correcao: `_chaveRecorrencia` sem o valor (tipo, descricao, conta/cartao, categoria). Mudar a descricao "apenas este" ainda quebra a serie (sem id de serie no banco).
+- Lancamentos vindos do conversor xls entram com despesaFixa=false, entao nunca mostram o dialogo.
+- Validado: teste novo (53 passando), analyze limpo. Nao testado em aparelho.

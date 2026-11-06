@@ -687,8 +687,10 @@ class Repositorio {
     });
   }
 
+  /// Identifica a série de um fixo. Sem o valor: um mês com valor diferente
+  /// (ex.: conta de luz editada "apenas este") continua na mesma série.
   String _chaveRecorrencia(Lancamento l) =>
-      '${l.tipo.valor}|${l.descricao.trim().toLowerCase()}|${l.valor}|${l.contaId}|${l.cartaoId}|${l.categoriaId}';
+      '${l.tipo.valor}|${l.descricao.trim().toLowerCase()}|${l.contaId}|${l.cartaoId}|${l.categoriaId}';
 
   /// Marca como pagas todas as compras pendentes do cartão no mês.
   /// Devolve os ids alterados (para permitir desfazer).

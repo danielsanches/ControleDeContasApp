@@ -75,6 +75,29 @@ void main() {
     expect(depois.where((x) => x.valor == 5).length, 1);
   });
 
+  test('fixo com valor alterado "apenas este" continua na serie', () async {
+    await preparar();
+    final conta = (await app.repo.listarContas()).first;
+    await app.repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Luz',
+        valor: 10000,
+        data: DateTime(2026, 1, 5),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
+    var l = await todos();
+    await app.repo.salvarLancamento(l[1].copiar()..valor = 13000);
+    // Editar de novo o mesmo mes ainda oferece "este e os proximos".
+    expect(await app.repo.temOcorrenciasPosteriores(l[1].id!), isTrue);
+
+    // E visitar um mes ja gerado nao duplica o item de valor diferente.
+    await app.repo.garantirRecorrenciasFixasNoMes(2026, 3);
+    l = await todos();
+    expect(l.length, 24);
+  });
+
   test('parcelado: muda categoria e descricao base, mantem numeracao e valor', () async {
     await preparar();
     final conta = (await app.repo.listarContas()).first;
