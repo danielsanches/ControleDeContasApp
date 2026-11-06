@@ -266,6 +266,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _fontesOrigem.any((f) => f.chave == _origem) ? _origem : null,
                     decoration: InputDecoration(
                       labelText: switch (_tipo) {
