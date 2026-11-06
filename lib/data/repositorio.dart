@@ -664,6 +664,8 @@ class Repositorio {
         final modelo = grupo.first;
         final base = modelo.dataEfetiva;
         final meses = (ini.year - base.year) * 12 + ini.month - base.month;
+        // Recorrência só segue para a frente: nada antes do início.
+        if (meses < 0) continue;
         final novo = Lancamento(
           descricao: modelo.descricao,
           valor: modelo.valor,

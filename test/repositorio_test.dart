@@ -99,6 +99,26 @@ void main() {
     expect(depois.itens.single.lancamento.confirmado, false);
   });
 
+  test('recorrência fixa não é criada em meses antes do início', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Academia',
+        valor: 15999,
+        data: DateTime(2026, 11, 6),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
+
+    expect((await repo.listarLancamentos(2026, 10, null)).itens, isEmpty);
+    expect((await repo.listarLancamentos(2026, 9, null)).itens, isEmpty);
+    final (_, despesasOut) = await repo.totaisMes(2026, 10);
+    expect(despesasOut, 0);
+    expect((await repo.listarLancamentos(2026, 11, null)).itens, hasLength(1));
+  });
+
   test('resumo mensal: saldo anterior, realizado e previsto', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
