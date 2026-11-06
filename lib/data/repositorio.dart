@@ -492,10 +492,85 @@ class Repositorio {
     return l != null && (await _posteriores(db, l)).isNotEmpty;
   }
 
-  /// Salva o lançamento. Com [proximos], uma edição também vale para as
-  /// ocorrências seguintes: descrição, conta/cartão, categoria e observação
-  /// (e o valor, nos fixos). Datas, numeração das parcelas e situação de cada
-  /// ocorrência ficam como estão.
+  /// Leva às ocorrências seguintes de [antigo] o que mudou em [novo].
+  Future<void> _aplicarNosProximos(
+    DatabaseExecutor txn,
+    Lancamento antigo,
+    Lancamento novo,
+  ) async {
+    final seguintes = await _posteriores(txn, antigo);
+
+    // Deixou de ser fixo: não repete mais daqui em diante.
+    if (antigo.despesaFixa && !novo.despesaFixa) {
+      for (final o in seguintes) {
+        await txn.delete('lancamentos', where: 'id = ?', whereArgs: [o.id]);
+      }
+      return; // a exclusão da série é registrada ao gravar este item
+    }
+
+    final cartoes = await _cartoesPorId(txn);
+    final mudouData = formatarDataIso(novo.data) != formatarDataIso(antigo.data);
+    final deslocamento = _indiceMes(novo.data) - _indiceMes(antigo.data);
+    final mudouOrigem =
+        novo.contaId != antigo.contaId || novo.cartaoId != antigo.cartaoId;
+
+    for (final o in seguintes) {
+      if (novo.descricao != antigo.descricao) o.descricao = novo.descricao;
+      if (novo.valor != antigo.valor) o.valor = novo.valor;
+      if (novo.tipo != antigo.tipo) o.tipo = novo.tipo;
+      if (novo.categoriaId != antigo.categoriaId) {
+        o.categoriaId = novo.categoriaId;
+      }
+      if (novo.observacao != antigo.observacao) o.observacao = novo.observacao;
+      // "Pago" é de cada ocorrência: não se estende aos próximos.
+      if (mudouOrigem) {
+        o
+          ..contaId = novo.contaId
+          ..cartaoId = novo.cartaoId;
+      }
+      if (mudouData) {
+        o.data = _dataNoMes(_indiceMes(o.data) + deslocamento, novo.data.day);
+      }
+      _normalizarPagamento(o);
+      if (mudouData || mudouOrigem) _definirFatura(o, cartoes);
+      await txn.update(
+        'lancamentos',
+        o.paraMapa(),
+        where: 'id = ?',
+        whereArgs: [o.id],
+      );
+    }
+
+    // Série de fixo empurrada para meses à frente: os meses que ficaram
+    // vazios (além do de origem, tratado ao gravar este item) não voltam.
+    if (antigo.despesaFixa && deslocamento > 1) {
+      for (var k = 1; k < deslocamento; k++) {
+        await _registrarExclusao(
+          txn,
+          antigo,
+          somarMeses(antigo.dataEfetiva, k),
+          proximos: false,
+        );
+      }
+    }
+  }
+
+  static int _indiceMes(DateTime d) => d.year * 12 + d.month - 1;
+
+  /// Data no mês de índice [indice] ([_indiceMes]), no [dia] (limitado ao
+  /// último dia do mês).
+  static DateTime _dataNoMes(int indice, int dia) {
+    final ano = indice ~/ 12;
+    final mes = indice % 12 + 1;
+    final ultimo = DateTime(ano, mes + 1, 0).day;
+    return DateTime(ano, mes, dia < ultimo ? dia : ultimo);
+  }
+
+  /// Salva o lançamento. Com [proximos], o que mudou nesta edição (qualquer
+  /// campo, exceto "pago") também vale para as ocorrências seguintes da série; o que não
+  /// mudou fica como está em cada uma. Data: os próximos recebem o novo dia
+  /// (e o mesmo deslocamento de meses). Fixo que deixa de ser fixo: os
+  /// próximos são excluídos e a série termina.
   Future<void> salvarLancamento(
     Lancamento model, {
     bool proximos = false,
@@ -508,27 +583,11 @@ class Repositorio {
           whereArgs: [model.id],
         );
         if (r.isNotEmpty) {
-          final antigo = Lancamento.deMapa(r.first);
-          final cartoes = await _cartoesPorId(txn);
-          final novo = _normalizarPagamento(model.copiar());
-          for (final o in await _posteriores(txn, antigo)) {
-            final cartaoMudou = o.cartaoId != novo.cartaoId;
-            o
-              ..descricao = novo.descricao
-              ..contaId = novo.contaId
-              ..cartaoId = novo.cartaoId
-              ..categoriaId = novo.categoriaId
-              ..observacao = novo.observacao;
-            // Parcelas mantêm o próprio valor (a última absorve o arredondamento).
-            if (antigo.despesaFixa) o.valor = novo.valor;
-            if (cartaoMudou) _definirFatura(o, cartoes);
-            await txn.update(
-              'lancamentos',
-              o.paraMapa(),
-              where: 'id = ?',
-              whereArgs: [o.id],
-            );
-          }
+          await _aplicarNosProximos(
+            txn,
+            Lancamento.deMapa(r.first),
+            _normalizarPagamento(model.copiar()),
+          );
         }
       }
       final cartoes = await _cartoesPorId(txn);
@@ -556,6 +615,19 @@ class Repositorio {
           atual.fatura = anterior.fatura;
         } else {
           _definirFatura(atual, cartoes);
+        }
+        // Fixo que saiu da série ou mudou de mês: o mês de origem não deve
+        // ser recriado pela série.
+        if (anterior != null &&
+            anterior.despesaFixa &&
+            (!atual.despesaFixa ||
+                _mes(atual.dataEfetiva) != _mes(anterior.dataEfetiva))) {
+          await _registrarExclusao(
+            txn,
+            anterior,
+            anterior.dataEfetiva,
+            proximos: proximos && !atual.despesaFixa,
+          );
         }
         await txn.update(
           'lancamentos',

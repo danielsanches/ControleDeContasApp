@@ -136,4 +136,99 @@ void main() {
     expect(l[2].categoriaId, nova.id);
     expect(l.map((x) => x.valor), [10000, 10000, 10000]);
   });
+
+  Future<void> criarFixo({bool pago = true}) async {
+    final conta = (await app.repo.listarContas()).first;
+    await app.repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Internet',
+        valor: 10000,
+        data: DateTime(2026, 1, 5),
+        contaId: conta.id,
+        despesaFixa: true,
+        confirmado: pago,
+      ),
+    );
+  }
+
+  Future<int> noMes(int ano, int mes) async {
+    await app.repo.garantirRecorrenciasFixasNoMes(ano, mes);
+    return (await todos())
+        .where((l) => l.data.year == ano && l.data.month == mes)
+        .length;
+  }
+
+  test('"este e os proximos" leva so os campos alterados', () async {
+    await preparar();
+    await criarFixo(pago: false);
+    var l = await todos();
+    // Abril tem valor proprio.
+    await app.repo.salvarLancamento(l[3].copiar()..valor = 15000);
+    final cats = await app.repo.listarCategorias(TipoCategoria.despesa);
+    // Em fevereiro: muda categoria, pago e o dia; valor fica igual.
+    l = await todos();
+    await app.repo.salvarLancamento(
+      l[1].copiar()
+        ..categoriaId = cats.first.id
+        ..confirmado = true
+        ..data = DateTime(2026, 2, 20),
+      proximos: true,
+    );
+    l = await todos();
+    expect(l[0].categoriaId, isNull);
+    expect(l.skip(1).every((x) => x.categoriaId == cats.first.id), isTrue);
+    // "Pago" so vale para o lancamento editado.
+    expect(l[1].confirmado, isTrue);
+    expect(l.where((x) => x.confirmado).length, 1);
+    expect(l[0].data, DateTime(2026, 1, 5));
+    expect(l[2].data, DateTime(2026, 3, 20));
+    expect(l[3].data, DateTime(2026, 4, 20));
+    expect(l[3].valor, 15000); // nao foi alterado, mantem o proprio
+    expect(l[4].valor, 10000);
+  });
+
+  test('parcelado: valor alterado vai para as seguintes', () async {
+    await preparar();
+    final conta = (await app.repo.listarContas()).first;
+    await app.repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Curso',
+        valor: 30000,
+        data: DateTime(2026, 1, 10),
+        contaId: conta.id,
+        parcelas: 3,
+      ),
+    );
+    final l = await todos();
+    await app.repo.salvarLancamento(l[1].copiar()..valor = 12000, proximos: true);
+    expect((await todos()).map((x) => x.valor), [10000, 12000, 12000]);
+  });
+
+  test('desligar "fixa" com "este e os proximos" encerra a serie', () async {
+    await preparar();
+    await criarFixo();
+    final l = await todos();
+    await app.repo.salvarLancamento(
+      l[2].copiar()..despesaFixa = false,
+      proximos: true,
+    );
+    final depois = await todos();
+    expect(depois.length, 3);
+    expect(depois[2].despesaFixa, isFalse);
+    expect(depois[2].serie, isNull);
+    expect(await noMes(2026, 3), 1); // o proprio item, agora avulso
+    expect(await noMes(2026, 5), 0);
+    expect(await noMes(2028, 6), 0);
+  });
+
+  test('"apenas este" mudando o mes nao recria o mes de origem', () async {
+    await preparar();
+    await criarFixo();
+    final l = await todos();
+    await app.repo.salvarLancamento(
+      l[2].copiar()..data = DateTime(2026, 4, 1), // marco -> abril
+    );
+    expect(await noMes(2026, 3), 0);
+    expect(await noMes(2026, 4), 2);
+  });
 }

@@ -93,3 +93,10 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Migracao v5 (`Banco.atribuirSeries`): tira "(n/total)" da descricao; fixos agrupados por tipo+descricao+origem+categoria; parcelas tambem por total e mes da 1a parcela (compras iguais em meses diferentes ficam separadas). Parcela sem sufixo fica avulsa.
 - Backup: descricao sai com "(n/total)" (compativel com sistema web e conversor) + `serie`; restauracao sem `serie` passa por `atribuirSeries`.
 - Validado: 62 testes, analyze limpo. Nao testado em aparelho com dados reais; nao commitado.
+
+## 2026-11-06 — "Este e os proximos" leva qualquer campo alterado
+- `_aplicarNosProximos`: so os campos que mudaram nesta edicao vao para as seguintes (descricao, valor — inclusive nas parcelas —, tipo, conta/cartao, categoria, observacao, data). "Pago" fica so no lancamento editado, a pedido do usuario. O que nao mudou fica como esta em cada ocorrencia (ex.: mes com valor proprio).
+- Data: as seguintes recebem o novo dia (limitado ao fim do mes) e o mesmo deslocamento de meses; fatura recalculada.
+- Desligar "fixa" + "este e os proximos": exclui as seguintes e encerra a serie. Fixo que sai da serie ou muda de mes ("apenas este") registra o mes de origem como excluido, para nao ser recriado.
+- O dialogo ja aparecia para qualquer alteracao quando ha ocorrencias seguintes (nao depende do campo).
+- Validado: 4 testes novos (66 passando), analyze limpo. Nao testado em aparelho; nao commitado.
