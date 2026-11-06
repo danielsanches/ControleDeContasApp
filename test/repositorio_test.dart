@@ -119,6 +119,29 @@ void main() {
     expect((await repo.listarLancamentos(2026, 11, null)).itens, hasLength(1));
   });
 
+  test('receita fixa não é criada em meses antes do início', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Salário',
+        valor: 500000,
+        tipo: TipoLancamento.receita,
+        data: DateTime(2026, 11, 5),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
+
+    expect((await repo.listarLancamentos(2026, 10, null)).itens, isEmpty);
+    expect((await repo.listarLancamentos(2026, 9, null)).itens, isEmpty);
+    final (receitasOut, _) = await repo.totaisMes(2026, 10);
+    expect(receitasOut, 0);
+    final nov = await repo.listarLancamentos(2026, 11, null);
+    expect(nov.itens.single.lancamento.tipo, TipoLancamento.receita);
+    expect((await repo.listarLancamentos(2027, 2, null)).itens, hasLength(1));
+  });
+
   test('resumo mensal: saldo anterior, realizado e previsto', () async {
     final (repo, _, _) = await novo();
     final conta = (await repo.listarContas()).first;
