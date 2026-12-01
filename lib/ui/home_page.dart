@@ -1,48 +1,41 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
-import '../app.dart';
 import '../models.dart';
+import '../viewmodel/home_viewmodel.dart';
 import 'componentes.dart';
 import 'lancamento_form_page.dart';
 import 'tema.dart';
 import 'util.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.viewModel});
+  final HomeViewModel? viewModel;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with RecarregaAoMudar<HomePage> {
-  String _nome = '';
-  int _receitas = 0;
-  int _despesas = 0;
-  List<RelCategoria> _gastos = [];
-  bool _pronto = false;
+class _HomePageState extends State<HomePage> {
+  late final HomeViewModel _vm;
+  late final bool _ownsVm;
 
   @override
-  Future<void> carregar() async {
-    final hoje = DateTime.now();
-    final usuario = await app.repo.obterUsuario();
-    final (receitas, despesas) = await app.repo.totaisMes(
-      hoje.year,
-      hoje.month,
-    );
-    final rel = await app.relatorio.obter(hoje.year, hoje.month);
-    if (!mounted) return;
-    setState(() {
-      _nome = usuario.nomeExibicao;
-      _receitas = receitas;
-      _despesas = despesas;
-      _gastos = rel.despesas;
-      _pronto = true;
-    });
+  void initState() {
+    super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? HomeViewModel();
+    _vm.carregar();
   }
 
-  (String, IconData) _saudacao() {
-    final h = DateTime.now().hour;
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
+  }
+
+  (String, IconData) _saudacao(DateTime agora) {
+    final h = agora.hour;
     if (h >= 5 && h < 12) return ('Bom dia', Icons.wb_sunny_rounded);
     if (h >= 12 && h < 18) return ('Boa tarde', Icons.wb_cloudy_rounded);
     return ('Boa noite', Icons.nightlight_round);
@@ -56,59 +49,64 @@ class _HomePageState extends State<HomePage> with RecarregaAoMudar<HomePage> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final hoje = DateTime.now();
 
-    return Scaffold(
-      body: SafeArea(
-        child: !_pronto
-            ? const Center(child: CircularProgressIndicator())
-            : RefreshIndicator(
-                onRefresh: carregar,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  children: [
-                    _Destaque(
-                      saudacao: _saudacao(),
-                      nome: _nome,
-                      mes: '${nomeMes(hoje.month)} de ${hoje.year}',
-                      receitas: _receitas,
-                      despesas: _despesas,
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        final hoje = _vm.hoje;
+        return Scaffold(
+          body: SafeArea(
+            child: !_vm.pronto
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _vm.carregar,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                       children: [
-                        Expanded(
-                          child: _Atalho(
-                            icone: Icons.south_west_rounded,
-                            rotulo: 'Despesa',
-                            cor: context.corDespesa,
-                            aoTocar: () => _novo(TipoLancamento.despesa),
+                        _Destaque(
+                          saudacao: _saudacao(hoje),
+                          nome: _vm.nome,
+                          mes: '${nomeMes(hoje.month)} de ${hoje.year}',
+                          receitas: _vm.receitas,
+                          despesas: _vm.despesas,
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _Atalho(
+                                icone: Icons.south_west_rounded,
+                                rotulo: 'Despesa',
+                                cor: context.corDespesa,
+                                aoTocar: () => _novo(TipoLancamento.despesa),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _Atalho(
+                                icone: Icons.north_east_rounded,
+                                rotulo: 'Receita',
+                                cor: context.corReceita,
+                                aoTocar: () => _novo(TipoLancamento.receita),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          'Maiores gastos do mês',
+                          style: tema.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _Atalho(
-                            icone: Icons.north_east_rounded,
-                            rotulo: 'Receita',
-                            cor: context.corReceita,
-                            aoTocar: () => _novo(TipoLancamento.receita),
-                          ),
-                        ),
+                        const SizedBox(height: 12),
+                        _GastosCard(gastos: _vm.gastos, total: _vm.despesas),
                       ],
                     ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Maiores gastos do mês',
-                      style: tema.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _GastosCard(gastos: _gastos, total: _despesas),
-                  ],
-                ),
-              ),
-      ),
+                  ),
+          ),
+        );
+      },
     );
   }
 }

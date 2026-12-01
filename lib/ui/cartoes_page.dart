@@ -1,34 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
+import '../viewmodel/cartoes_viewmodel.dart';
 import 'componentes.dart';
 import 'util.dart';
 
 class CartoesPage extends StatefulWidget {
-  const CartoesPage({super.key});
+  const CartoesPage({super.key, this.viewModel});
+  final CartoesViewModel? viewModel;
 
   @override
   State<CartoesPage> createState() => _CartoesPageState();
 }
 
-class _CartoesPageState extends State<CartoesPage>
-    with RecarregaAoMudar<CartoesPage> {
-  List<Cartao> _cartoes = [];
-  Set<int> _excluiveis = {};
+class _CartoesPageState extends State<CartoesPage> {
+  late final CartoesViewModel _vm;
+  late final bool _ownsVm;
 
   @override
-  Future<void> carregar() async {
-    final cartoes = await app.repo.listarCartoes();
-    final excluiveis = await app.repo.cartoesExcluiveis();
-    if (mounted) {
-      setState(() {
-        _cartoes = cartoes;
-        _excluiveis = excluiveis;
-      });
-    }
+  void initState() {
+    super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? CartoesViewModel();
+    _vm.carregar();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
   }
 
   Future<void> _editar([Cartao? cartao]) async {
@@ -83,7 +85,9 @@ class _CartoesPageState extends State<CartoesPage>
                       child: TextFormField(
                         controller: fecha,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'Fecha dia',
                         ),
@@ -95,7 +99,9 @@ class _CartoesPageState extends State<CartoesPage>
                       child: TextFormField(
                         controller: vence,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'Vence dia',
                         ),
@@ -138,7 +144,7 @@ class _CartoesPageState extends State<CartoesPage>
     );
     if (ok != true) return;
 
-    await app.repo.salvarCartao(
+    await _vm.salvar(
       Cartao(
         id: cartao?.id,
         nome: nome.text.trim(),
@@ -147,7 +153,6 @@ class _CartoesPageState extends State<CartoesPage>
         diaVencimento: int.tryParse(vence.text.trim()),
       ),
     );
-    app.notificar();
   }
 
   Future<void> _excluir(Cartao c) async {
@@ -160,8 +165,7 @@ class _CartoesPageState extends State<CartoesPage>
       return;
     }
     try {
-      await app.repo.excluirCartao(c.id!);
-      app.notificar();
+      await _vm.excluir(c);
     } on RegraNegocioException catch (e) {
       if (mounted) mostrarMensagem(context, e.mensagem, erro: true);
     }
@@ -169,53 +173,59 @@ class _CartoesPageState extends State<CartoesPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Cartões de crédito')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _editar(),
-        child: const Icon(Icons.add),
-      ),
-      body: ListView(
-        children: [
-          for (final c in _cartoes)
-            ListTile(
-              leading: IconeCategoria(icone: 'bi-credit-card', cor: c.cor),
-              title: Text(
-                c.nome,
-                style: c.arquivado ? const TextStyle(color: Colors.grey) : null,
-              ),
-              subtitle: Text(
-                [
-                  if (c.temFatura)
-                    'Fecha dia ${c.diaFechamento} • vence dia ${c.diaVencimento}',
-                  if (c.arquivado) 'Arquivado',
-                ].join(' • '),
-              ),
-              onTap: () => _editar(c),
-              trailing: PopupMenuButton<String>(
-                onSelected: (v) async {
-                  if (v == 'arquivar') {
-                    await app.repo.definirCartaoArquivado(c.id!, !c.arquivado);
-                    app.notificar();
-                  } else if (v == 'excluir') {
-                    await _excluir(c);
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'arquivar',
-                    child: Text(c.arquivado ? 'Reativar' : 'Arquivar'),
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Cartões de crédito')),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => _editar(),
+            child: const Icon(Icons.add),
+          ),
+          body: ListView(
+            children: [
+              for (final c in _vm.cartoes)
+                ListTile(
+                  leading: IconeCategoria(icone: 'bi-credit-card', cor: c.cor),
+                  title: Text(
+                    c.nome,
+                    style: c.arquivado
+                        ? const TextStyle(color: Colors.grey)
+                        : null,
                   ),
-                  if (_excluiveis.contains(c.id))
-                    const PopupMenuItem(
-                      value: 'excluir',
-                      child: Text('Excluir'),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+                  subtitle: Text(
+                    [
+                      if (c.temFatura)
+                        'Fecha dia ${c.diaFechamento} • vence dia ${c.diaVencimento}',
+                      if (c.arquivado) 'Arquivado',
+                    ].join(' • '),
+                  ),
+                  onTap: () => _editar(c),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      if (v == 'arquivar') {
+                        await _vm.alternarArquivado(c);
+                      } else if (v == 'excluir') {
+                        await _excluir(c);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'arquivar',
+                        child: Text(c.arquivado ? 'Reativar' : 'Arquivar'),
+                      ),
+                      if (_vm.excluiveis.contains(c.id))
+                        const PopupMenuItem(
+                          value: 'excluir',
+                          child: Text('Excluir'),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

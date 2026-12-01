@@ -107,3 +107,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - O seletor de categorias passa a renderizar `IconeCategoria` nas opcoes (com recuo nas subcategorias na lista aberta) e no item selecionado.
 - `pubspec.yaml`: `sdk` ajustado de `^3.13.7` para `^3.13.5` para compatibilidade com o Flutter/Dart local (`3.13.5`) sem alterar versoes de pacotes.
 - Validado: 3 testes de widget novos em `test/lancamento_form_test.dart` (69 passando), `flutter analyze` limpo. Nao validado em aparelho real.
+
+## 2026-12-01 — Arquitetura MVVM nas telas (ChangeNotifier nativo)
+- Decisao: aplicar MVVM pragmatico com `ChangeNotifier` + `ListenableBuilder` nativos (sem novos pacotes), mantendo `lib/models.dart` + `lib/data/` como Model e criando `lib/viewmodel/` (`BaseViewModel` + 10 ViewModels: Home, Lancamentos, CartaoMes, LancamentoForm, Relatorios, Contas, Cartoes, Categorias, Backup, Perfil).
+- `RecarregaAoMudar` removido de `lib/ui/componentes.dart` (substituido por `BaseViewModel`). Telas recebem ViewModel opcional no construtor para facilitar testes/injecao.
+- Fora do escopo: `MaisPage`, `Bloqueio` e `lancamento_widgets.dart` mantidos como estao (ja usam `app.tema`/`app.seguranca` ou sao componentes compartilhados leves).
+- Validado: 5 testes unitarios novos em `test/viewmodels_test.dart` (74 passando no total), `flutter analyze` limpo. Nao validado em aparelho real; nao commitado.

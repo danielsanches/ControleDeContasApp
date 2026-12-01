@@ -1,82 +1,45 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
-import '../app.dart';
 import '../models.dart';
+import '../viewmodel/relatorios_viewmodel.dart';
 import 'componentes.dart';
 import 'tema.dart';
 import 'util.dart';
 
 class RelatoriosPage extends StatefulWidget {
-  const RelatoriosPage({super.key});
+  const RelatoriosPage({super.key, this.viewModel});
+  final RelatoriosViewModel? viewModel;
 
   @override
   State<RelatoriosPage> createState() => _RelatoriosPageState();
 }
 
-class _RelatoriosPageState extends State<RelatoriosPage>
-    with RecarregaAoMudar<RelatoriosPage> {
-  late int _ano;
-  late int _mes;
-  bool _despesas = true;
-  String _periodo = 'mensal';
-  final _filtros = RelFiltros();
-  Relatorio? _rel;
-  List<Cartao> _cartoes = [];
-  List<Categoria> _pais = [];
+class _RelatoriosPageState extends State<RelatoriosPage> {
+  late final RelatoriosViewModel _vm;
+  late final bool _ownsVm;
 
   @override
   void initState() {
-    final hoje = DateTime.now();
-    _ano = hoje.year;
-    _mes = hoje.month;
     super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? RelatoriosViewModel();
+    _vm.carregar();
   }
-
-  bool _baseLida = false;
 
   @override
-  Future<void> carregar() async {
-    if (!_baseLida) {
-      // A escolha "fatura x compra" fica salva no aparelho.
-      final salvo = await app.repo.obterPreferencia(_chaveBase);
-      _filtros.baseCartao = salvo == BaseCartao.compra.name
-          ? BaseCartao.compra
-          : BaseCartao.fatura;
-      _baseLida = true;
-    }
-    final rel = await app.relatorio.obter(_ano, _mes, _filtros);
-    final cartoes = await app.repo.listarCartoes();
-    final pais = await app.repo.listarCategorias(
-      _despesas ? TipoCategoria.despesa : TipoCategoria.receita,
-    );
-    if (mounted) {
-      setState(() {
-        _rel = rel;
-        _cartoes = cartoes;
-        _pais = pais;
-      });
-    }
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
   }
-
-  bool get _temFiltro =>
-      _filtros.categoriaPaiId != null ||
-      _filtros.subCategoriaId != null ||
-      _filtros.cartaoId != null ||
-      _filtros.confirmado != null;
-
-  static const _chaveBase = 'relatorio_base_cartao';
 
   Future<void> _escolherBase() async {
     final escolha = await showModalBottomSheet<BaseCartao>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => _BaseCartaoSheet(atual: _filtros.baseCartao),
+      builder: (c) => _BaseCartaoSheet(atual: _vm.filtros.baseCartao),
     );
-    if (escolha == null || escolha == _filtros.baseCartao) return;
-    _filtros.baseCartao = escolha;
-    await app.repo.salvarPreferencia(_chaveBase, escolha.name);
-    await carregar();
+    if (escolha != null) await _vm.definirBaseCartao(escolha);
   }
 
   Future<void> _abrirFiltros() async {
@@ -84,12 +47,12 @@ class _RelatoriosPageState extends State<RelatoriosPage>
       context: context,
       isScrollControlled: true,
       builder: (c) => _FiltrosSheet(
-        filtros: _filtros,
-        cartoes: _cartoes,
-        categorias: _pais,
+        filtros: _vm.filtros,
+        cartoes: _vm.cartoes,
+        categorias: _vm.pais,
         aoAplicar: () {
           Navigator.pop(c);
-          carregar();
+          _vm.carregar();
         },
       ),
     );
@@ -97,225 +60,216 @@ class _RelatoriosPageState extends State<RelatoriosPage>
 
   @override
   Widget build(BuildContext context) {
-    final rel = _rel;
-    final itens = rel == null
-        ? <RelCategoria>[]
-        : (_despesas ? rel.despesas : rel.receitas);
-    final total = rel == null
-        ? 0
-        : (_despesas ? rel.totalDespesas : rel.totalReceitas);
-    final evolucao = rel == null
-        ? null
-        : (_despesas ? rel.evolucaoDespesas : rel.evolucaoReceitas);
-    final grafico = evolucao == null
-        ? null
-        : switch (_periodo) {
-            'diario' => evolucao.diario,
-            'semanal' => evolucao.semanal,
-            _ => evolucao.mensal,
-          };
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        final rel = _vm.rel;
+        final itens = _vm.itens;
+        final total = _vm.total;
+        final grafico = _vm.grafico;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Relatórios'),
-        actions: [
-          IconButton(
-            onPressed: _abrirFiltros,
-            icon: Badge(
-              isLabelVisible: _temFiltro,
-              child: const Icon(Icons.filter_list),
-            ),
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Relatórios'),
+            actions: [
+              IconButton(
+                onPressed: _abrirFiltros,
+                icon: Badge(
+                  isLabelVisible: _vm.temFiltro,
+                  child: const Icon(Icons.filter_list),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: rel == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                SeletorMes(
-                  ano: _ano,
-                  mes: _mes,
-                  aoMudar: (a, m) {
-                    _ano = a;
-                    _mes = m;
-                    carregar();
-                  },
-                ),
-                InkWell(
-                  onTap: _escolherBase,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 6,
+          body: rel == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    SeletorMes(
+                      ano: _vm.ano,
+                      mes: _vm.mes,
+                      aoMudar: _vm.trocarMes,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.info_outline_rounded,
-                          size: 18,
-                          color: context.corSuave,
+                    InkWell(
+                      onTap: _escolherBase,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              text: 'Gastos de cartão com base na ',
-                              style: TextStyle(
-                                color: context.corSuave,
-                                fontSize: 13,
-                              ),
-                              children: [
-                                TextSpan(
-                                  text:
-                                      _filtros.baseCartao == BaseCartao.fatura
-                                      ? 'data da fatura'
-                                      : 'data da compra',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                ),
-                              ],
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 18,
+                              color: context.corSuave,
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        _Total(
-                          'Receitas',
-                          rel.totalReceitas,
-                          context.corReceita,
-                        ),
-                        _Total(
-                          'Despesas',
-                          rel.totalDespesas,
-                          context.corDespesa,
-                        ),
-                        _Total(
-                          'Saldo',
-                          rel.saldoLiquido,
-                          rel.saldoLiquido < 0
-                              ? context.corDespesa
-                              : context.corReceita,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: true, label: Text('Despesas')),
-                    ButtonSegment(value: false, label: Text('Receitas')),
-                  ],
-                  selected: {_despesas},
-                  onSelectionChanged: (s) {
-                    _despesas = s.first;
-                    _filtros.categoriaPaiId = null;
-                    _filtros.subCategoriaId = null;
-                    carregar();
-                  },
-                ),
-                const SizedBox(height: 16),
-                if (itens.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: Text('Sem dados para o período.')),
-                  )
-                else ...[
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          SizedBox(
-                            height: 190,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                PieChart(
-                                  PieChartData(
-                                    sectionsSpace: 3,
-                                    centerSpaceRadius: 62,
-                                    startDegreeOffset: -90,
-                                    sections: [
-                                      for (final c in itens)
-                                        PieChartSectionData(
-                                          value: c.valor.toDouble(),
-                                          color: corDe(c.cor),
-                                          showTitle: false,
-                                          radius: 26,
-                                        ),
-                                    ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  text: 'Gastos de cartão com base na ',
+                                  style: TextStyle(
+                                    color: context.corSuave,
+                                    fontSize: 13,
                                   ),
-                                ),
-                                Column(
-                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      _despesas ? 'Despesas' : 'Receitas',
-                                      style: TextStyle(
-                                        color: context.corSuave,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      formatarMoeda(total),
+                                    TextSpan(
+                                      text:
+                                          _vm.filtros.baseCartao ==
+                                              BaseCartao.fatura
+                                          ? 'data da fatura'
+                                          : 'data da compra',
                                       style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        decoration: TextDecoration.underline,
                                       ),
                                     ),
                                   ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          for (final c in itens) _CategoriaTile(c),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Evolução',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'diario', label: Text('Diário')),
-                      ButtonSegment(value: 'semanal', label: Text('Semanal')),
-                      ButtonSegment(value: 'mensal', label: Text('Mensal')),
-                    ],
-                    selected: {_periodo},
-                    onSelectionChanged: (s) =>
-                        setState(() => _periodo = s.first),
-                  ),
-                  const SizedBox(height: 12),
-                  if (grafico != null)
+                    const SizedBox(height: 4),
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: _GraficoEvolucao(grafico, _periodo == 'diario'),
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            _Total(
+                              'Receitas',
+                              rel.totalReceitas,
+                              context.corReceita,
+                            ),
+                            _Total(
+                              'Despesas',
+                              rel.totalDespesas,
+                              context.corDespesa,
+                            ),
+                            _Total(
+                              'Saldo',
+                              rel.saldoLiquido,
+                              rel.saldoLiquido < 0
+                                  ? context.corDespesa
+                                  : context.corReceita,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                ],
-                if (total == 0) const SizedBox.shrink(),
-              ],
-            ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('Despesas')),
+                        ButtonSegment(value: false, label: Text('Receitas')),
+                      ],
+                      selected: {_vm.despesas},
+                      onSelectionChanged: (s) => _vm.definirDespesas(s.first),
+                    ),
+                    const SizedBox(height: 16),
+                    if (itens.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Center(child: Text('Sem dados para o período.')),
+                      )
+                    else ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              SizedBox(
+                                height: 190,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    PieChart(
+                                      PieChartData(
+                                        sectionsSpace: 3,
+                                        centerSpaceRadius: 62,
+                                        startDegreeOffset: -90,
+                                        sections: [
+                                          for (final c in itens)
+                                            PieChartSectionData(
+                                              value: c.valor.toDouble(),
+                                              color: corDe(c.cor),
+                                              showTitle: false,
+                                              radius: 26,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          _vm.despesas
+                                              ? 'Despesas'
+                                              : 'Receitas',
+                                          style: TextStyle(
+                                            color: context.corSuave,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        Text(
+                                          formatarMoeda(total),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 17,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (final c in itens) _CategoriaTile(c),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Evolução',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'diario', label: Text('Diário')),
+                          ButtonSegment(
+                            value: 'semanal',
+                            label: Text('Semanal'),
+                          ),
+                          ButtonSegment(value: 'mensal', label: Text('Mensal')),
+                        ],
+                        selected: {_vm.periodo},
+                        onSelectionChanged: (s) => _vm.definirPeriodo(s.first),
+                      ),
+                      const SizedBox(height: 12),
+                      if (grafico != null)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: _GraficoEvolucao(
+                              grafico,
+                              _vm.periodo == 'diario',
+                            ),
+                          ),
+                        ),
+                    ],
+                    if (total == 0) const SizedBox.shrink(),
+                  ],
+                ),
+        );
+      },
     );
   }
 }

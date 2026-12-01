@@ -1,37 +1,35 @@
 import 'package:flutter/material.dart';
 
-import '../app.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
+import '../viewmodel/categorias_viewmodel.dart';
 import 'componentes.dart';
 import 'util.dart';
 
 class CategoriasPage extends StatefulWidget {
-  const CategoriasPage({super.key});
+  const CategoriasPage({super.key, this.viewModel});
+  final CategoriasViewModel? viewModel;
 
   @override
   State<CategoriasPage> createState() => _CategoriasPageState();
 }
 
-class _CategoriasPageState extends State<CategoriasPage>
-    with RecarregaAoMudar<CategoriasPage> {
-  TipoCategoria _tipo = TipoCategoria.despesa;
-  List<Categoria> _pais = [];
-  List<Categoria> _arquivadas = [];
-  Set<int> _excluiveis = {};
+class _CategoriasPageState extends State<CategoriasPage> {
+  late final CategoriasViewModel _vm;
+  late final bool _ownsVm;
 
   @override
-  Future<void> carregar() async {
-    final pais = await app.repo.listarCategorias(_tipo);
-    final arquivadas = await app.repo.listarCategoriasArquivadas(_tipo);
-    final excluiveis = await app.repo.categoriasExcluiveis();
-    if (mounted) {
-      setState(() {
-        _pais = pais;
-        _arquivadas = arquivadas;
-        _excluiveis = excluiveis;
-      });
-    }
+  void initState() {
+    super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? CategoriasViewModel();
+    _vm.carregar();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
   }
 
   Future<void> _editar({Categoria? categoria, Categoria? pai}) async {
@@ -97,23 +95,21 @@ class _CategoriasPageState extends State<CategoriasPage>
     );
     if (ok != true) return;
 
-    await app.repo.salvarCategoria(
+    await _vm.salvar(
       Categoria(
         id: categoria?.id,
         nome: nome.text.trim(),
-        tipo: _tipo,
+        tipo: _vm.tipo,
         icone: icone,
         cor: cor,
         paiId: categoria?.paiId ?? pai?.id,
       ),
     );
-    app.notificar();
   }
 
   Future<void> _executar(Future<void> Function() acao) async {
     try {
       await acao();
-      app.notificar();
     } on RegraNegocioException catch (e) {
       if (mounted) mostrarMensagem(context, e.mensagem, erro: true);
     }
@@ -126,9 +122,9 @@ class _CategoriasPageState extends State<CategoriasPage>
             case 'sub':
               await _editar(pai: c);
             case 'arquivar':
-              await _executar(() => app.repo.arquivarCategoria(c.id!));
+              await _executar(() => _vm.arquivar(c.id!));
             case 'reativar':
-              await _executar(() => app.repo.reativarCategoria(c.id!));
+              await _executar(() => _vm.reativar(c.id!));
             case 'excluir':
               if (await confirmar(
                 context,
@@ -136,7 +132,7 @@ class _CategoriasPageState extends State<CategoriasPage>
                 'Excluir "${c.nome}"?',
                 acao: 'Excluir',
               )) {
-                await _executar(() => app.repo.excluirCategoria(c.id!));
+                await _executar(() => _vm.excluir(c.id!));
               }
           }
         },
@@ -147,79 +143,84 @@ class _CategoriasPageState extends State<CategoriasPage>
             const PopupMenuItem(value: 'arquivar', child: Text('Arquivar'))
           else
             const PopupMenuItem(value: 'reativar', child: Text('Reativar')),
-          if (_excluiveis.contains(c.id))
+          if (_vm.excluiveis.contains(c.id))
             const PopupMenuItem(value: 'excluir', child: Text('Excluir')),
         ],
       );
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Categorias')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _editar(),
-        child: const Icon(Icons.add),
-      ),
-      body: ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SegmentedButton<TipoCategoria>(
-              segments: const [
-                ButtonSegment(
-                  value: TipoCategoria.despesa,
-                  label: Text('Despesas'),
-                ),
-                ButtonSegment(
-                  value: TipoCategoria.receita,
-                  label: Text('Receitas'),
-                ),
-              ],
-              selected: {_tipo},
-              onSelectionChanged: (s) {
-                _tipo = s.first;
-                carregar();
-              },
-            ),
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Categorias')),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => _editar(),
+            child: const Icon(Icons.add),
           ),
-          for (final pai in _pais) ...[
-            ListTile(
-              leading: IconeCategoria(icone: pai.icone, cor: pai.cor),
-              title: Text(pai.nome),
-              onTap: () => _editar(categoria: pai),
-              trailing: _menu(pai, podeSubcategoria: true),
-            ),
-            for (final sub in pai.subcategorias)
-              ListTile(
-                contentPadding: const EdgeInsets.only(left: 40, right: 16),
-                leading: IconeCategoria(
-                  icone: sub.icone,
-                  cor: sub.cor,
-                  tamanho: 32,
+          body: ListView(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: SegmentedButton<TipoCategoria>(
+                  segments: const [
+                    ButtonSegment(
+                      value: TipoCategoria.despesa,
+                      label: Text('Despesas'),
+                    ),
+                    ButtonSegment(
+                      value: TipoCategoria.receita,
+                      label: Text('Receitas'),
+                    ),
+                  ],
+                  selected: {_vm.tipo},
+                  onSelectionChanged: (s) => _vm.definirTipo(s.first),
                 ),
-                title: Text(sub.nome),
-                onTap: () => _editar(categoria: sub),
-                trailing: _menu(sub),
               ),
-          ],
-          if (_arquivadas.isNotEmpty) ...[
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 20, 16, 4),
-              child: Text(
-                'Arquivadas',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            for (final c in _arquivadas)
-              ListTile(
-                leading: IconeCategoria(icone: c.icone, cor: c.cor),
-                title: Text(c.nome, style: const TextStyle(color: Colors.grey)),
-                trailing: _menu(c),
-              ),
-          ],
-          const SizedBox(height: 80),
-        ],
-      ),
+              for (final pai in _vm.pais) ...[
+                ListTile(
+                  leading: IconeCategoria(icone: pai.icone, cor: pai.cor),
+                  title: Text(pai.nome),
+                  onTap: () => _editar(categoria: pai),
+                  trailing: _menu(pai, podeSubcategoria: true),
+                ),
+                for (final sub in pai.subcategorias)
+                  ListTile(
+                    contentPadding: const EdgeInsets.only(left: 40, right: 16),
+                    leading: IconeCategoria(
+                      icone: sub.icone,
+                      cor: sub.cor,
+                      tamanho: 32,
+                    ),
+                    title: Text(sub.nome),
+                    onTap: () => _editar(categoria: sub),
+                    trailing: _menu(sub),
+                  ),
+              ],
+              if (_vm.arquivadas.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 20, 16, 4),
+                  child: Text(
+                    'Arquivadas',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                for (final c in _vm.arquivadas)
+                  ListTile(
+                    leading: IconeCategoria(icone: c.icone, cor: c.cor),
+                    title: Text(
+                      c.nome,
+                      style: const TextStyle(color: Colors.grey),
+                    ),
+                    trailing: _menu(c),
+                  ),
+              ],
+              const SizedBox(height: 80),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -1,34 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
-import 'componentes.dart';
+import '../viewmodel/contas_viewmodel.dart';
 import 'util.dart';
 
 class ContasPage extends StatefulWidget {
-  const ContasPage({super.key});
+  const ContasPage({super.key, this.viewModel});
+  final ContasViewModel? viewModel;
 
   @override
   State<ContasPage> createState() => _ContasPageState();
 }
 
-class _ContasPageState extends State<ContasPage>
-    with RecarregaAoMudar<ContasPage> {
-  List<Conta> _contas = [];
-  Set<int> _excluiveis = {};
+class _ContasPageState extends State<ContasPage> {
+  late final ContasViewModel _vm;
+  late final bool _ownsVm;
 
   @override
-  Future<void> carregar() async {
-    final contas = await app.repo.listarContas(incluirArquivadas: true);
-    final excluiveis = await app.repo.contasExcluiveis();
-    if (mounted) {
-      setState(() {
-        _contas = contas;
-        _excluiveis = excluiveis;
-      });
-    }
+  void initState() {
+    super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? ContasViewModel();
+    _vm.carregar();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
   }
 
   Future<void> _editar([Conta? conta]) async {
@@ -85,14 +86,13 @@ class _ContasPageState extends State<ContasPage>
     );
     if (ok != true) return;
 
-    await app.repo.salvarConta(
+    await _vm.salvar(
       Conta(
         id: conta?.id,
         nome: nome.text.trim(),
         saldoInicial: centavosDe(saldo.text),
       ),
     );
-    app.notificar();
   }
 
   Future<void> _excluir(Conta c) async {
@@ -105,8 +105,7 @@ class _ContasPageState extends State<ContasPage>
       return;
     }
     try {
-      await app.repo.excluirConta(c.id!);
-      app.notificar();
+      await _vm.excluir(c);
     } on RegraNegocioException catch (e) {
       if (mounted) mostrarMensagem(context, e.mensagem, erro: true);
     }
@@ -114,49 +113,55 @@ class _ContasPageState extends State<ContasPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Contas')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _editar(),
-        child: const Icon(Icons.add),
-      ),
-      body: ListView(
-        children: [
-          for (final c in _contas)
-            ListTile(
-              leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: Text(
-                c.nome,
-                style: c.arquivada ? const TextStyle(color: Colors.grey) : null,
-              ),
-              subtitle: Text(
-                'Saldo inicial ${formatarMoeda(c.saldoInicial)}${c.arquivada ? ' • Arquivada' : ''}',
-              ),
-              onTap: () => _editar(c),
-              trailing: PopupMenuButton<String>(
-                onSelected: (v) async {
-                  if (v == 'arquivar') {
-                    await app.repo.definirContaArquivada(c.id!, !c.arquivada);
-                    app.notificar();
-                  } else if (v == 'excluir') {
-                    await _excluir(c);
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'arquivar',
-                    child: Text(c.arquivada ? 'Reativar' : 'Arquivar'),
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Contas')),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => _editar(),
+            child: const Icon(Icons.add),
+          ),
+          body: ListView(
+            children: [
+              for (final c in _vm.contas)
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: Text(
+                    c.nome,
+                    style: c.arquivada
+                        ? const TextStyle(color: Colors.grey)
+                        : null,
                   ),
-                  if (_excluiveis.contains(c.id))
-                    const PopupMenuItem(
-                      value: 'excluir',
-                      child: Text('Excluir'),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+                  subtitle: Text(
+                    'Saldo inicial ${formatarMoeda(c.saldoInicial)}${c.arquivada ? ' • Arquivada' : ''}',
+                  ),
+                  onTap: () => _editar(c),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      if (v == 'arquivar') {
+                        await _vm.alternarArquivada(c);
+                      } else if (v == 'excluir') {
+                        await _excluir(c);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'arquivar',
+                        child: Text(c.arquivada ? 'Reativar' : 'Arquivar'),
+                      ),
+                      if (_vm.excluiveis.contains(c.id))
+                        const PopupMenuItem(
+                          value: 'excluir',
+                          child: Text('Excluir'),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

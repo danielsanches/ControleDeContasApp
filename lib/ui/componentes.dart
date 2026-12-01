@@ -1,29 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app.dart';
 import 'util.dart';
-
-/// Recarrega os dados sempre que algo é alterado em qualquer tela.
-mixin RecarregaAoMudar<T extends StatefulWidget> on State<T> {
-  Future<void> carregar();
-
-  @override
-  void initState() {
-    super.initState();
-    app.mudancas.addListener(_aoMudar);
-    carregar();
-  }
-
-  void _aoMudar() {
-    if (mounted) carregar();
-  }
-
-  @override
-  void dispose() {
-    app.mudancas.removeListener(_aoMudar);
-    super.dispose();
-  }
-}
 
 class SeletorMes extends StatelessWidget {
   const SeletorMes({

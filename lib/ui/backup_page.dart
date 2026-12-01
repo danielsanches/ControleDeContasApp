@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -7,37 +8,47 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'dart:io';
-
-import '../app.dart';
 import '../data/backup_automatico.dart';
-import '../data/backup_tarefa.dart';
 import '../data/destino_plataforma.dart';
 import '../data/repositorio.dart';
+import '../viewmodel/backup_viewmodel.dart';
 import 'tema.dart';
 import 'util.dart';
 
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key});
+  const BackupPage({super.key, this.viewModel});
+  final BackupViewModel? viewModel;
 
   @override
   State<BackupPage> createState() => _BackupPageState();
 }
 
 class _BackupPageState extends State<BackupPage> {
-  bool _ocupado = false;
-  EstadoBackupAuto? _auto;
+  late final BackupViewModel _vm;
+  late final bool _ownsVm;
 
   @override
   void initState() {
     super.initState();
-    _carregarAuto();
+    _ownsVm = widget.viewModel == null;
+    _vm = widget.viewModel ?? BackupViewModel();
+    _vm.carregar();
   }
 
-  Future<void> _carregarAuto() async {
-    if (!backupAutomaticoDisponivel) return;
-    final e = await app.automatico.estado();
-    if (mounted) setState(() => _auto = e);
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _executar(Future<void> Function() acao) async {
+    try {
+      await _vm.executar(acao);
+    } on RegraNegocioException catch (e) {
+      if (mounted) mostrarMensagem(context, e.mensagem, erro: true);
+    } catch (e) {
+      if (mounted) mostrarMensagem(context, 'Falha: $e', erro: true);
+    }
   }
 
   /// Escolhe (ou troca) a pasta e liga o backup semanal. A pasta pode estar
@@ -45,51 +56,24 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _escolherPasta() => _executar(() async {
     final pasta = await escolherPastaSaf();
     if (pasta == null) return;
-    await app.automatico.definirPasta(pasta.uri, pasta.nome);
-    await agendarBackupSemanal(true);
-    await app.automatico.executar();
-    await _carregarAuto();
+    await _vm.ativarAutomatico(pasta.uri, pasta.nome);
     if (mounted) mostrarMensagem(context, 'Backup automático ligado.');
   });
 
   Future<void> _backupAgora() => _executar(() async {
-    await app.automatico.executar();
-    await _carregarAuto();
+    await _vm.executarAutomaticoAgora();
     if (mounted) mostrarMensagem(context, 'Backup salvo na pasta.');
   });
 
-  Future<void> _desligarAuto() => _executar(() async {
-    await app.automatico.desativar();
-    await agendarBackupSemanal(false);
-    await _carregarAuto();
-  });
-
-  String get _nomeArquivo {
-    final n = DateTime.now();
-    String d(int v) => v.toString().padLeft(2, '0');
-    return 'backup-contas-${n.year}${d(n.month)}${d(n.day)}-${d(n.hour)}${d(n.minute)}${d(n.second)}.json';
-  }
-
-  Future<void> _executar(Future<void> Function() acao) async {
-    setState(() => _ocupado = true);
-    try {
-      await acao();
-    } on RegraNegocioException catch (e) {
-      if (mounted) mostrarMensagem(context, e.mensagem, erro: true);
-    } catch (e) {
-      if (mounted) mostrarMensagem(context, 'Falha: $e', erro: true);
-    } finally {
-      if (mounted) setState(() => _ocupado = false);
-    }
-  }
+  Future<void> _desligarAuto() => _executar(_vm.desativarAutomatico);
 
   /// Abre o seletor do sistema para o usuário escolher onde guardar o arquivo
   /// (armazenamento interno, cartão SD, Google Drive etc.).
   Future<void> _salvar() => _executar(() async {
-    final json = await app.backup.exportar();
+    final json = await _vm.exportarJson();
     final destino = await FilePicker.saveFile(
       dialogTitle: 'Salvar backup',
-      fileName: _nomeArquivo,
+      fileName: _vm.gerarNomeArquivo(),
       bytes: Uint8List.fromList(utf8.encode(json)),
       mimeType: 'application/json',
     );
@@ -97,9 +81,9 @@ class _BackupPageState extends State<BackupPage> {
   });
 
   Future<void> _compartilhar() => _executar(() async {
-    final json = await app.backup.exportar();
+    final json = await _vm.exportarJson();
     final dir = await getTemporaryDirectory();
-    final arquivo = File('${dir.path}/$_nomeArquivo');
+    final arquivo = File('${dir.path}/${_vm.gerarNomeArquivo()}');
     await arquivo.writeAsString(json);
     await SharePlus.instance.share(
       ShareParams(
@@ -121,8 +105,7 @@ class _BackupPageState extends State<BackupPage> {
       acao: 'Restaurar',
     );
     if (!ok) return;
-    await app.backup.restaurar(utf8.decode(bytes));
-    app.notificar();
+    await _vm.restaurarJson(utf8.decode(bytes));
     if (mounted) mostrarMensagem(context, 'Backup restaurado com sucesso.');
   });
 
@@ -173,18 +156,18 @@ class _BackupPageState extends State<BackupPage> {
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  onPressed: _ocupado ? null : _escolherPasta,
+                  onPressed: _vm.ocupado ? null : _escolherPasta,
                   icon: const Icon(Icons.folder_open),
                   label: Text(e.ativo ? 'Trocar pasta' : 'Escolher pasta'),
                 ),
                 if (e.ativo) ...[
                   OutlinedButton.icon(
-                    onPressed: _ocupado ? null : _backupAgora,
+                    onPressed: _vm.ocupado ? null : _backupAgora,
                     icon: const Icon(Icons.backup),
                     label: const Text('Fazer backup agora'),
                   ),
                   TextButton(
-                    onPressed: _ocupado ? null : _desligarAuto,
+                    onPressed: _vm.ocupado ? null : _desligarAuto,
                     child: const Text('Desligar'),
                   ),
                 ],
@@ -198,77 +181,82 @@ class _BackupPageState extends State<BackupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Backup e restauração')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_ocupado) const LinearProgressIndicator(),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Gerar backup',
-                    style: Theme.of(context).textTheme.titleMedium,
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Backup e restauração')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_vm.ocupado) const LinearProgressIndicator(),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Gerar backup',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Exporta lançamentos, contas, cartões e categorias em um arquivo JSON. '
+                        '${kIsWeb ? 'O arquivo será baixado pelo navegador.' : 'Você escolhe onde guardar (memória do aparelho, cartão SD, Google Drive...).'}',
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _vm.ocupado ? null : _salvar,
+                        icon: const Icon(Icons.save_alt),
+                        label: const Text('Salvar em...'),
+                      ),
+                      if (!kIsWeb) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _vm.ocupado ? null : _compartilhar,
+                          icon: const Icon(Icons.share),
+                          label: const Text('Compartilhar'),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Exporta lançamentos, contas, cartões e categorias em um arquivo JSON. '
-                    '${kIsWeb ? 'O arquivo será baixado pelo navegador.' : 'Você escolhe onde guardar (memória do aparelho, cartão SD, Google Drive...).'}',
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _ocupado ? null : _salvar,
-                    icon: const Icon(Icons.save_alt),
-                    label: const Text('Salvar em...'),
-                  ),
-                  if (!kIsWeb) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _ocupado ? null : _compartilhar,
-                      icon: const Icon(Icons.share),
-                      label: const Text('Compartilhar'),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-          ),
-          if (backupAutomaticoDisponivel && _auto != null) ...[
-            const SizedBox(height: 12),
-            _cartaoAutomatico(_auto!),
-          ],
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Restaurar backup',
-                    style: Theme.of(context).textTheme.titleMedium,
+              if (_vm.disponivel && _vm.auto != null) ...[
+                const SizedBox(height: 12),
+                _cartaoAutomatico(_vm.auto!),
+              ],
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Restaurar backup',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Substitui todos os dados atuais pelos do arquivo escolhido. '
+                        'Aceita também backups gerados pelo sistema web.',
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: _vm.ocupado ? null : _restaurar,
+                        icon: const Icon(Icons.restore),
+                        label: const Text('Escolher arquivo'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Substitui todos os dados atuais pelos do arquivo escolhido. '
-                    'Aceita também backups gerados pelo sistema web.',
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    onPressed: _ocupado ? null : _restaurar,
-                    icon: const Icon(Icons.restore),
-                    label: const Text('Escolher arquivo'),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

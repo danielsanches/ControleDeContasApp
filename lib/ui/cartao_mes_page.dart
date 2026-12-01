@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../app.dart';
 import '../models.dart';
+import '../viewmodel/cartao_mes_viewmodel.dart';
 import 'componentes.dart';
 import 'lancamento_widgets.dart';
 import 'tema.dart';
@@ -14,34 +14,39 @@ class CartaoMesPage extends StatefulWidget {
     required this.cartao,
     required this.ano,
     required this.mes,
+    this.viewModel,
   });
   final Cartao cartao;
   final int ano;
   final int mes;
+  final CartaoMesViewModel? viewModel;
 
   @override
   State<CartaoMesPage> createState() => _CartaoMesPageState();
 }
 
-class _CartaoMesPageState extends State<CartaoMesPage>
-    with RecarregaAoMudar<CartaoMesPage> {
-  late int _ano = widget.ano;
-  late int _mes = widget.mes;
-  GrupoCartao? _grupo;
+class _CartaoMesPageState extends State<CartaoMesPage> {
+  late final CartaoMesViewModel _vm;
+  late final bool _ownsVm;
 
   @override
-  Future<void> carregar() async {
-    final dados = await app.repo.listarLancamentos(_ano, _mes, null);
-    final itens = dados.itens
-        .where((i) => i.lancamento.cartaoId == widget.cartao.id)
-        .toList();
-    if (mounted) setState(() => _grupo = GrupoCartao(widget.cartao, itens));
+  void initState() {
+    super.initState();
+    _ownsVm = widget.viewModel == null;
+    _vm =
+        widget.viewModel ??
+        CartaoMesViewModel(
+          cartao: widget.cartao,
+          ano: widget.ano,
+          mes: widget.mes,
+        );
+    _vm.carregar();
   }
 
-  void _trocarMes(int ano, int mes) {
-    _ano = ano;
-    _mes = mes;
-    carregar();
+  @override
+  void dispose() {
+    if (_ownsVm) _vm.dispose();
+    super.dispose();
   }
 
   Future<void> _pagarFatura(GrupoCartao grupo) async {
@@ -51,13 +56,12 @@ class _CartaoMesPageState extends State<CartaoMesPage>
       'Pagar fatura',
       'Marcar como pagas as $n ${n == 1 ? 'compra pendente' : 'compras pendentes'} '
           '(${formatarMoeda(grupo.totalPendente)}) de ${widget.cartao.nome} '
-          'em ${nomeMes(_mes)} de $_ano?',
+          'em ${nomeMes(_vm.mes)} de ${_vm.ano}?',
       acao: 'Pagar fatura',
     );
     if (!confirmou) return;
 
-    final ids = await app.repo.pagarFaturaDoMes(widget.cartao.id!, _ano, _mes);
-    app.notificar();
+    final ids = await _vm.pagarFatura();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -70,10 +74,7 @@ class _CartaoMesPageState extends State<CartaoMesPage>
           ),
           action: SnackBarAction(
             label: 'Desfazer',
-            onPressed: () async {
-              await app.repo.marcarPendentes(ids);
-              app.notificar();
-            },
+            onPressed: () => _vm.desfazerPagamento(ids),
           ),
         ),
       );
@@ -81,49 +82,58 @@ class _CartaoMesPageState extends State<CartaoMesPage>
 
   @override
   Widget build(BuildContext context) {
-    final grupo = _grupo;
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.cartao.nome)),
-      body: grupo == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-              children: [
-                SeletorMes(ano: _ano, mes: _mes, aoMudar: _trocarMes),
-                _Cabecalho(grupo: grupo, ano: _ano, mes: _mes),
-                if (grupo.pendentes > 0) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => _pagarFatura(grupo),
-                    icon: const Icon(Icons.payments_rounded),
-                    label: Text(
-                      'Pagar fatura • ${formatarMoeda(grupo.totalPendente)}',
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        final grupo = _vm.grupo;
+        return Scaffold(
+          appBar: AppBar(title: Text(widget.cartao.nome)),
+          body: grupo == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  children: [
+                    SeletorMes(
+                      ano: _vm.ano,
+                      mes: _vm.mes,
+                      aoMudar: _vm.trocarMes,
                     ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                if (grupo.itens.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 48),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.credit_card_off_outlined,
-                          size: 48,
-                          color: context.corSuave,
+                    _Cabecalho(grupo: grupo, ano: _vm.ano, mes: _vm.mes),
+                    if (grupo.pendentes > 0) ...[
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () => _pagarFatura(grupo),
+                        icon: const Icon(Icons.payments_rounded),
+                        label: Text(
+                          'Pagar fatura • ${formatarMoeda(grupo.totalPendente)}',
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Nenhuma compra neste mês.',
-                          style: TextStyle(color: context.corSuave),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    if (grupo.itens.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 48),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.credit_card_off_outlined,
+                              size: 48,
+                              color: context.corSuave,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Nenhuma compra neste mês.',
+                              style: TextStyle(color: context.corSuave),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  )
-                else
-                  ListaPorDia(itens: grupo.itens, mostrarOrigem: false),
-              ],
-            ),
+                      )
+                    else
+                      ListaPorDia(itens: grupo.itens, mostrarOrigem: false),
+                  ],
+                ),
+        );
+      },
     );
   }
 }
