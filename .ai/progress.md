@@ -100,3 +100,10 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Desligar "fixa" + "este e os proximos": exclui as seguintes e encerra a serie. Fixo que sai da serie ou muda de mes ("apenas este") registra o mes de origem como excluido, para nao ser recriado.
 - O dialogo ja aparecia para qualquer alteracao quando ha ocorrencias seguintes (nao depende do campo).
 - Validado: 4 testes novos (66 passando), analyze limpo. Nao testado em aparelho; nao commitado.
+
+## 2026-12-01 — Ajustes no formulario de lancamentos (Pago, fatura do cartao e icones de categoria)
+- Em `LancamentoFormPage`, o switch de confirmacao (`Pago` / `Recebido`) passa a iniciar como `false` em novos lancamentos (inclusive apos "Salvar e criar outra"), mantendo o valor salvo na edicao.
+- Ao selecionar cartao de credito em "Pago com", o campo exibe em `helperText` o mes e vencimento da fatura em que a compra sera lancada (`faturaDe`, ou `fatura` ja gravada se cartao e data nao mudarem).
+- O seletor de categorias passa a renderizar `IconeCategoria` nas opcoes (com recuo nas subcategorias na lista aberta) e no item selecionado.
+- `pubspec.yaml`: `sdk` ajustado de `^3.13.7` para `^3.13.5` para compatibilidade com o Flutter/Dart local (`3.13.5`) sem alterar versoes de pacotes.
+- Validado: 3 testes de widget novos em `test/lancamento_form_test.dart` (69 passando), `flutter analyze` limpo. Nao validado em aparelho real.

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
+import 'componentes.dart';
 import 'util.dart';
 
 /// Conta ou cartão selecionável.
@@ -11,16 +12,19 @@ class _Fonte {
   _Fonte.conta(Conta c)
       : contaId = c.id,
         cartaoId = null,
+        cartao = null,
         nome = c.nome,
         ehCartao = false;
   _Fonte.cartao(Cartao c)
       : contaId = null,
         cartaoId = c.id,
+        cartao = c,
         nome = c.nome,
         ehCartao = true;
 
   final int? contaId;
   final int? cartaoId;
+  final Cartao? cartao;
   final String nome;
   final bool ehCartao;
 
@@ -45,7 +49,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
 
   late TipoLancamento _tipo;
   late DateTime _data;
-  bool _confirmado = true;
+  bool _confirmado = false;
   bool _fixa = false;
   bool _parcelado = false;
   String? _origem; // chave de _Fonte
@@ -124,6 +128,35 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     return null;
   }
 
+  String? _textoMesCartao() {
+    if (_tipo != TipoLancamento.despesa) return null;
+    final cartao = _achar(_origem)?.cartao;
+    if (cartao == null) return null;
+
+    final e = widget.existente;
+    final mantemFatura = e != null &&
+        e.fatura != null &&
+        e.cartaoId == cartao.id &&
+        formatarDataIso(e.data) == formatarDataIso(_data);
+    final vencimento = mantemFatura ? e.fatura : faturaDe(cartao, _data);
+
+    if (vencimento == null) {
+      return 'Será lançado em ${nomeMes(_data.month)} de ${_data.year}';
+    }
+    final diaMes =
+        '${vencimento.day.toString().padLeft(2, '0')}/${vencimento.month.toString().padLeft(2, '0')}';
+    return 'Será lançado em ${nomeMes(vencimento.month)} de ${vencimento.year} (vencimento $diaMes)';
+  }
+
+  Widget _itemCategoria(Categoria c, {required bool recuarSub}) => Row(
+        children: [
+          if (recuarSub && c.paiId != null) const SizedBox(width: 16),
+          IconeCategoria(icone: c.icone, cor: c.cor, tamanho: 24),
+          const SizedBox(width: 8),
+          Flexible(child: Text(c.nome, overflow: TextOverflow.ellipsis)),
+        ],
+      );
+
   Future<void> _escolherData() async {
     final d = await showDatePicker(
       context: context,
@@ -171,7 +204,10 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
         _descricao.clear();
         _valor.text = textoMoedaDe(0);
         _observacao.clear();
-        setState(() => _salvando = false);
+        setState(() {
+          _confirmado = false;
+          _salvando = false;
+        });
         mostrarMensagem(context, 'Lançamento salvo.');
       } else {
         Navigator.pop(context);
@@ -205,6 +241,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                       selected: {_tipo},
                       onSelectionChanged: (s) => setState(() {
                         _tipo = s.first;
+                        if (_tipo == TipoLancamento.despesa) _confirmado = false;
                         _categoriaId = null;
                         if (_achar(_origem) == null ||
                             !_fontesOrigem.any((f) => f.chave == _origem)) {
@@ -248,6 +285,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('origem-${_tipo.name}'),
                     isExpanded: true,
                     initialValue: _fontesOrigem.any((f) => f.chave == _origem) ? _origem : null,
                     decoration: InputDecoration(
@@ -256,6 +294,8 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         TipoLancamento.receita => 'Conta',
                       },
                       border: const OutlineInputBorder(),
+                      helperText: _textoMesCartao(),
+                      helperMaxLines: 2,
                     ),
                     items: [
                       for (final f in _fontesOrigem)
@@ -274,17 +314,23 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<int?>(
+                    key: ValueKey('categoria-${_tipo.name}'),
+                    isExpanded: true,
                     initialValue: _categoriasDoTipo.any((c) => c.id == _categoriaId)
                         ? _categoriaId
                         : null,
                     decoration: const InputDecoration(
                         labelText: 'Categoria', border: OutlineInputBorder()),
+                    selectedItemBuilder: (_) => [
+                      const Text('Sem categoria'),
+                      for (final c in _categoriasDoTipo) _itemCategoria(c, recuarSub: false),
+                    ],
                     items: [
                       const DropdownMenuItem<int?>(value: null, child: Text('Sem categoria')),
                       for (final c in _categoriasDoTipo)
                         DropdownMenuItem<int?>(
                           value: c.id,
-                          child: Text(c.paiId == null ? c.nome : '    ${c.nome}'),
+                          child: _itemCategoria(c, recuarSub: true),
                         ),
                     ],
                     onChanged: (v) => setState(() => _categoriaId = v),
