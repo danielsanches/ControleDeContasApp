@@ -113,3 +113,10 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `RecarregaAoMudar` removido de `lib/ui/componentes.dart` (substituido por `BaseViewModel`). Telas recebem ViewModel opcional no construtor para facilitar testes/injecao.
 - Fora do escopo: `MaisPage`, `Bloqueio` e `lancamento_widgets.dart` mantidos como estao (ja usam `app.tema`/`app.seguranca` ou sao componentes compartilhados leves).
 - Validado: 5 testes unitarios novos em `test/viewmodels_test.dart` (74 passando no total), `flutter analyze` limpo. Nao validado em aparelho real; nao commitado.
+
+## 2026-12-03 — Preparação para publicação na Google Play Store (.aab assinado)
+- Ícones Android regenerados em alta resolução via `dart run flutter_launcher_icons` usando `assets/icon.png` (1024x1024 `#16A34A`) e `assets/android-icon-foreground.png` (1024x1024), além de `assets/play-store-icon.png` (512x512) e `assets/play-store-feature-graphic.png` (1024x500).
+- Gerada Upload Keystore PKCS12 local fora do Git (`android/app/upload-keystore.jks` + `android/key.properties`, protegidos em `.gitignore`) e configurada assinatura de `release` em `android/app/build.gradle.kts`.
+- Compilado `build/app/outputs/bundle/release/app-release.aab` (`59,32 MB`) via Gradle `bundleRelease` e validada a assinatura com `jarsigner -verify -certs` (`jar verified.`, `CN=Contas Simples`). (Observação: `flutter build appbundle --release` falhou apenas na etapa pós-Gradle por ausência de `cmdline-tools` no Android SDK local, com o `.aab` e `native-debug-symbols.zip` gerados corretamente.)
+- Criados `docs/politica-de-privacidade.html` (offline-first, LGPD, pronta para GitHub Pages com `dss.free.apps@gmail.com`) e `docs/PLAY_STORE_CHECKLIST.md`.
+- Pendente no lado do usuário: backup seguro da keystore/senhas, commit/push + ativação do GitHub Pages (`/docs`), screenshots e envio na Play Console.
