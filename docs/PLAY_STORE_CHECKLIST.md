@@ -1,22 +1,22 @@
 # Checklist de Publicação na Google Play Store — Contas Simples (Flutter)
 
-Este guia reúne as informações, textos prontos e passos para publicar o aplicativo **Contas Simples** (`br.com.contas.contas_simples`) na Google Play Console.
+Este guia reúne as informações, textos prontos e passos para publicar o aplicativo **Contas Simples** (`com.daniel.contassimples`) na Google Play Console.
 
 ---
 
 ## 1. Pacote `.aab` assinado (Build Local)
 
-- **Arquivo de saída:** `build/app/outputs/bundle/release/app-release.aab` (`59,32 MB`, gerado e verificado).
-- **Assinatura:** `CN=Contas Simples, OU=Mobile, O=Daniel Sanches, L=Brasil, S=Brasil, C=BR` (`alias: upload`, validade 10.000 dias, `jar verified.`).
+- **Arquivo de saída:** `build/app/outputs/bundle/release/app-release.aab` (`versionCode: 2`, `versionName: 1.0.0`).
+- **Assinatura:** `CN=Contas Simples, OU=Mobile, O=Daniel Sanches, L=Brasil, S=Brasil, C=BR` (`alias: contassimples-upload`, `SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`, validade 10.000 dias, `jar verified.`).
 - **Observação de toolchain:** caso `flutter build appbundle --release` exiba o aviso final `Failed to find cmdline-tools` após `BUILD SUCCESSFUL` do Gradle, o `.aab` e o `native-debug-symbols.zip` já terão sido gerados e assinados normalmente pelo Gradle (para eliminar o aviso, instale *Android SDK Command-line Tools* no SDK Manager).
-- **Para gerar novas versões localmente no futuro:** incremente `version` (ex.: `1.0.1+2`) em [`pubspec.yaml`](../pubspec.yaml) e execute na raiz do repositório:
+- **Para gerar novas versões localmente no futuro:** incremente `version` (ex.: `1.0.1+3`) em [`pubspec.yaml`](../pubspec.yaml) e execute na raiz do repositório:
   ```powershell
   $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
   $env:ANDROID_HOME = "C:\Users\dsanches\AppData\Local\Android\sdk"
   flutter build appbundle --release
   ```
 
-> **ALERTA CRÍTICO DE SEGURANÇA (Keystore):** faça backup imediato e seguro (fora deste computador, ex.: cofre de senhas / nuvem privada) dos arquivos **`android/app/upload-keystore.jks`** e **`android/key.properties`**. Ambos estão ignorados pelo `.gitignore` e **não** vão para o Git. Sem essa chave, será necessário solicitar redefinição de chave de upload à Google Play Console para publicar atualizações.
+> **ALERTA CRÍTICO DE SEGURANÇA (Keystore):** faça backup imediato e seguro (fora deste computador, ex.: cofre de senhas / nuvem privada) dos arquivos **`android/app/contassimples-upload.jks`** e **`android/key.properties`**. Ambos estão ignorados pelo `.gitignore` e **não** vão para o Git. Sem essa chave, será necessário solicitar redefinição de chave de upload à Google Play Console para publicar atualizações.
 
 ---
 
@@ -54,7 +54,7 @@ A página [politica-de-privacidade.html](./politica-de-privacidade.html) já est
   • Backup sob seu controle: exporte e restaure seus dados em JSON ou configure backup automático semanal na pasta do dispositivo de sua preferência.
   • Tema claro, escuro ou automático conforme o sistema.
   ```
-- **Notas da versão (`1 (1.0.0)`):**
+- **Notas da versão (`2 (1.0.0)`):**
   ```text
   <pt-BR>
   Primeira versão do Contas Simples!
