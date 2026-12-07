@@ -162,3 +162,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `AssistenteLocal`: adicionada preferência `leituraCupomAtiva` (controlada na tela `Mais > Assistente`) e `interpretarTextoComprovante`, que extrai estabelecimento, valor total em centavos, data, categoria e identifica se o pagamento foi **parcelado** (`Nx`), **crédito à vista** ou **à vista** (Débito/Pix/Dinheiro), selecionando automaticamente cartão ou conta e refinando descrição/categoria via Qwen local quando ativo.
 - `LancamentoFormPage`: ícone discreto de scanner (`Icons.document_scanner_outlined`) na `AppBar` permite fotografar cupom ou escolher print da galeria e pré-preenche os campos sem salvar sozinho.
 - Validado: `flutter analyze` limpo e `flutter test` com 87/87 testes passando (2 novos testes de cupom parcelado e à vista em `test/assistente_local_test.dart`). Pendente: testar câmera/galeria/OCR em aparelho Android real; não commitado.
+
+## 2026-12-07 — Sugestões de subcategorias no assistente de Categorias
+- `AssistenteLocal.analisarCategorias` agora também sugere subcategorias (até 6) para categorias principais já cadastradas (ex.: `Carro` → Combustível, Manutenção, Seguro, IPVA, Estacionamento; além de Casa/Moradia, Alimentação, Saúde, Educação, Lazer e Pets), filtrando as já existentes e herdando `paiId` e cor da categoria pai.
+- `CategoriasPage`: painel de ajuda exibe as seções `SUBCATEGORIAS SUGERIDAS` e `CATEGORIAS SUGERIDAS` com criação em 1 toque.
+- Validado: `flutter analyze` limpo e `flutter test` com 88/88 testes passando (1 novo teste em `test/assistente_local_test.dart`). Não commitado.

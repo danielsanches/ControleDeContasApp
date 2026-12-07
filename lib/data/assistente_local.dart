@@ -83,7 +83,7 @@ class ExplicacaoMensal {
   final bool usouIaLocal;
 }
 
-/// Sugestão de categoria nova pronta para ser criada em 1 toque.
+/// Sugestão de categoria ou subcategoria nova pronta para ser criada em 1 toque.
 class SugestaoCategoria {
   const SugestaoCategoria({
     required this.nome,
@@ -91,6 +91,8 @@ class SugestaoCategoria {
     required this.icone,
     required this.cor,
     required this.motivo,
+    this.paiId,
+    this.paiNome,
   });
 
   final String nome;
@@ -98,18 +100,22 @@ class SugestaoCategoria {
   final String icone;
   final String cor;
   final String motivo;
+  final int? paiId;
+  final String? paiNome;
 }
 
-/// Resultado da análise de categorias (explicação + sugestões faltantes).
+/// Resultado da análise de categorias (explicação + sugestões principais e subcategorias).
 class AnaliseCategorias {
   const AnaliseCategorias({
     required this.explicacao,
     required this.sugestoes,
+    this.sugestoesSubcategorias = const [],
     required this.usouIaLocal,
   });
 
   final String explicacao;
   final List<SugestaoCategoria> sugestoes;
+  final List<SugestaoCategoria> sugestoesSubcategorias;
   final bool usouIaLocal;
 }
 
@@ -808,7 +814,14 @@ class AssistenteLocal {
         .take(4)
         .toList();
 
-    final qtdPais = doTipo.where((c) => c.paiId == null).length;
+    final paisAtivos = doTipo.where((c) => c.paiId == null && c.id != null).toList();
+    final sugestoesSubs = _sugerirSubcategorias(
+      pais: paisAtivos,
+      nomesExistentes: nomesNorm,
+      tipo: tipo,
+    );
+
+    final qtdPais = paisAtivos.length;
     final qtdSubs = doTipo.where((c) => c.paiId != null).length;
 
     if (iaAvancadaPronta) {
@@ -829,24 +842,25 @@ class AssistenteLocal {
         return AnaliseCategorias(
           explicacao: resposta,
           sugestoes: sugestoes,
+          sugestoesSubcategorias: sugestoesSubs,
           usouIaLocal: true,
         );
       }
     }
 
     final linhas = <String>[
-      '• Use categorias principais para grandes grupos (ex.: Moradia, Alimentação) '
-          'e subcategorias quando quiser detalhar sem poluir os gráficos.',
+      '• Use categorias principais para grandes grupos (ex.: Carro, Moradia, Alimentação) '
+          'e subcategorias para detalhar sem poluir os gráficos.',
     ];
     if (qtdPais > 10 && qtdSubs == 0) {
       linhas.add(
         '• Você já tem $qtdPais categorias principais de ${tipo.nome.toLowerCase()}. '
-        'Se alguma parecer muito específica, vale agrupá-la como subcategoria.',
+        'Agrupar itens específicos em subcategorias deixa os relatórios mais limpos.',
       );
-    } else if (sugestoes.isNotEmpty) {
+    } else if (sugestoesSubs.isNotEmpty || sugestoes.isNotEmpty) {
       linhas.add(
-        '• Sua lista está enxuta ($qtdPais principais). Abaixo estão algumas sugestões '
-        'opcionais que você pode adicionar com um toque:',
+        '• Abaixo estão sugestões opcionais de subcategorias e categorias para a sua lista '
+        '— adicione só o que fizer sentido no seu dia a dia:',
       );
     } else {
       linhas.add(
@@ -857,8 +871,112 @@ class AssistenteLocal {
     return AnaliseCategorias(
       explicacao: linhas.join('\n\n'),
       sugestoes: sugestoes,
+      sugestoesSubcategorias: sugestoesSubs,
       usouIaLocal: false,
     );
+  }
+
+  static List<SugestaoCategoria> _sugerirSubcategorias({
+    required List<Categoria> pais,
+    required Set<String> nomesExistentes,
+    required TipoCategoria tipo,
+  }) {
+    if (tipo != TipoCategoria.despesa || pais.isEmpty) return const [];
+
+    const modelos = <({
+      List<String> palavrasPai,
+      List<({String nome, String icone})> subs,
+    })>[
+      (
+        palavrasPai: ['carro', 'veiculo', 'transporte', 'moto'],
+        subs: [
+          (nome: 'Combustível', icone: 'bi-fuel-pump'),
+          (nome: 'Manutenção', icone: 'bi-wrench'),
+          (nome: 'Seguro', icone: 'bi-umbrella'),
+          (nome: 'IPVA', icone: 'bi-receipt'),
+          (nome: 'Estacionamento', icone: 'bi-geo-alt'),
+        ],
+      ),
+      (
+        palavrasPai: ['casa', 'moradia', 'residencia'],
+        subs: [
+          (nome: 'Energia', icone: 'bi-lightbulb'),
+          (nome: 'Água', icone: 'bi-droplet'),
+          (nome: 'Internet', icone: 'bi-wifi'),
+          (nome: 'Condomínio', icone: 'bi-building'),
+          (nome: 'Manutenção da casa', icone: 'bi-tools'),
+        ],
+      ),
+      (
+        palavrasPai: ['alimentacao', 'comida'],
+        subs: [
+          (nome: 'Supermercado', icone: 'bi-cart3'),
+          (nome: 'Restaurante', icone: 'bi-egg-fried'),
+          (nome: 'Padaria', icone: 'bi-cup-hot'),
+          (nome: 'Delivery', icone: 'bi-bag'),
+        ],
+      ),
+      (
+        palavrasPai: ['saude'],
+        subs: [
+          (nome: 'Farmácia', icone: 'bi-capsule'),
+          (nome: 'Consultas', icone: 'bi-hospital'),
+          (nome: 'Exames', icone: 'bi-activity'),
+          (nome: 'Plano de saúde', icone: 'bi-heart-pulse'),
+        ],
+      ),
+      (
+        palavrasPai: ['educacao'],
+        subs: [
+          (nome: 'Cursos', icone: 'bi-mortarboard'),
+          (nome: 'Livros', icone: 'bi-book'),
+          (nome: 'Mensalidade', icone: 'bi-journal-text'),
+        ],
+      ),
+      (
+        palavrasPai: ['lazer'],
+        subs: [
+          (nome: 'Viagens', icone: 'bi-airplane'),
+          (nome: 'Passeios', icone: 'bi-balloon'),
+          (nome: 'Streaming', icone: 'bi-music-note-beamed'),
+        ],
+      ),
+      (
+        palavrasPai: ['pet', 'pets', 'animal'],
+        subs: [
+          (nome: 'Ração', icone: 'bi-paw'),
+          (nome: 'Veterinário', icone: 'bi-heart-pulse'),
+          (nome: 'Banho e tosa', icone: 'bi-scissors'),
+        ],
+      ),
+    ];
+
+    final resultado = <SugestaoCategoria>[];
+    for (final pai in pais) {
+      final normPai = _normalizar(pai.nome);
+      for (final m in modelos) {
+        final bateu = m.palavrasPai.any((p) => normPai.contains(p));
+        if (!bateu) continue;
+        for (final sub in m.subs) {
+          final normSub = _normalizar(sub.nome);
+          if (nomesExistentes.any((n) => n.contains(normSub))) continue;
+          resultado.add(
+            SugestaoCategoria(
+              nome: sub.nome,
+              tipo: tipo,
+              icone: sub.icone,
+              cor: pai.cor,
+              motivo: 'Subcategoria de ${pai.nome}',
+              paiId: pai.id,
+              paiNome: pai.nome,
+            ),
+          );
+          if (resultado.length >= 6) return resultado;
+        }
+        break;
+      }
+    }
+    return resultado;
   }
 
   static Map<String, dynamic>? _extrairJson(String texto) {

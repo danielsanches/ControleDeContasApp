@@ -464,6 +464,43 @@ void main() {
       );
       expect(analise.explicacao, contains('categorias principais'));
     });
+
+    test('analisarCategorias sugere subcategorias para Carro sem repetir existentes', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final assistente = AssistenteLocal(repo);
+      final analise = await assistente.analisarCategorias(
+        [
+          Categoria(
+            id: 30,
+            nome: 'Carro',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-car-front',
+            cor: '#6baed6',
+          ),
+          Categoria(
+            id: 31,
+            nome: 'Combustível',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-fuel-pump',
+            cor: '#6baed6',
+            paiId: 30,
+          ),
+        ],
+        tipo: TipoCategoria.despesa,
+      );
+
+      final nomesSubs = analise.sugestoesSubcategorias
+          .map((s) => s.nome)
+          .toList();
+      expect(nomesSubs, containsAll(['Manutenção', 'Seguro', 'IPVA']));
+      expect(nomesSubs, isNot(contains('Combustível')));
+      expect(
+        analise.sugestoesSubcategorias.every((s) => s.paiId == 30),
+        isTrue,
+      );
+    });
   });
 
   group('Leitura de cupom/comprovante (OCR: a vista vs parcelado)', () {

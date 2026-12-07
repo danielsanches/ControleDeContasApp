@@ -167,6 +167,7 @@ class _CategoriasPageState extends State<CategoriasPage> {
             tipo: s.tipo,
             icone: s.icone,
             cor: s.cor,
+            paiId: s.paiId,
           ),
         ),
       ),
@@ -282,8 +283,42 @@ class _AjudaCategoriasSheetState extends State<_AjudaCategoriasSheet> {
   Future<void> _criar(SugestaoCategoria s) async {
     await widget.aoAdicionar(s);
     if (!mounted) return;
-    setState(() => _adicionadas.add(s.nome));
-    mostrarMensagem(context, 'Categoria "${s.nome}" adicionada.');
+    final chave = '${s.paiId ?? 0}:${s.nome}';
+    setState(() => _adicionadas.add(chave));
+    final texto = s.paiNome != null
+        ? 'Subcategoria "${s.nome}" adicionada em ${s.paiNome}.'
+        : 'Categoria "${s.nome}" adicionada.';
+    mostrarMensagem(context, texto);
+  }
+
+  Widget _cardSugestao(BuildContext context, SugestaoCategoria s) {
+    final chave = '${s.paiId ?? 0}:${s.nome}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        child: ListTile(
+          leading: IconeCategoria(icone: s.icone, cor: s.cor, tamanho: 36),
+          title: Text(
+            s.nome,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(s.motivo, style: const TextStyle(fontSize: 12)),
+          trailing: _adicionadas.contains(chave)
+              ? Icon(Icons.check_circle_rounded, color: context.corReceita)
+              : FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: () => _criar(s),
+                  child: const Text('Adicionar'),
+                ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -346,44 +381,34 @@ class _AjudaCategoriasSheetState extends State<_AjudaCategoriasSheet> {
                     res.explicacao,
                     style: const TextStyle(fontSize: 14, height: 1.45),
                   ),
-                  if (res.sugestoes.isNotEmpty) ...[
+                  if (res.sugestoesSubcategorias.isNotEmpty) ...[
                     const SizedBox(height: 16),
-                    for (final s in res.sugestoes) ...[
-                      Card(
-                        child: ListTile(
-                          leading: IconeCategoria(
-                            icone: s.icone,
-                            cor: s.cor,
-                            tamanho: 36,
-                          ),
-                          title: Text(
-                            s.nome,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            s.motivo,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: _adicionadas.contains(s.nome)
-                              ? Icon(
-                                  Icons.check_circle_rounded,
-                                  color: context.corReceita,
-                                )
-                              : FilledButton.tonal(
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(0, 36),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                  ),
-                                  onPressed: () => _criar(s),
-                                  child: const Text('Adicionar'),
-                                ),
-                        ),
+                    Text(
+                      'SUBCATEGORIAS SUGERIDAS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: context.corSuave,
                       ),
-                      const SizedBox(height: 8),
-                    ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final s in res.sugestoesSubcategorias)
+                      _cardSugestao(context, s),
+                  ],
+                  if (res.sugestoes.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'CATEGORIAS SUGERIDAS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: context.corSuave,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final s in res.sugestoes) _cardSugestao(context, s),
                   ],
                   const SizedBox(height: 10),
                   Align(
