@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../models.dart';
 import '../ui/util.dart';
 import 'capacidade_dispositivo.dart';
+import 'motor_ia_local.dart';
+import 'motor_ia_plataforma.dart';
 import 'repositorio.dart';
 
 /// Campos extraídos de uma frase curta digitada pelo usuário (nunca salvo sem confirmação).
@@ -69,17 +73,30 @@ class DicaMensal {
   final TomDica tom;
 }
 
+/// Resultado da explicação amigável do mês na tela de Relatórios.
+class ExplicacaoMensal {
+  const ExplicacaoMensal({required this.texto, required this.usouIaLocal});
+
+  final String texto;
+  final bool usouIaLocal;
+}
+
 /// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
-/// Também controla a elegibilidade do modelo local (Camada 2) pela RAM do aparelho.
+/// Também coordena o modelo SLM local opcional (Camada 2) respeitando a RAM.
 class AssistenteLocal {
-  AssistenteLocal(this._repo, {DetectorCapacidade? detector})
-    : _detector = detector ?? DetectorCapacidade();
+  AssistenteLocal(
+    this._repo, {
+    DetectorCapacidade? detector,
+    MotorIaLocal? motor,
+  }) : _detector = detector ?? DetectorCapacidade(),
+       _motor = motor ?? criarMotorIaLocal();
 
   static const _chaveAtivo = 'assistente_ativo';
   static const _chaveModeloLocal = 'assistente_modelo_local';
 
   final Repositorio _repo;
   final DetectorCapacidade _detector;
+  final MotorIaLocal _motor;
 
   /// Camada 1 (dicas discretas, sugestão por histórico e entrada rápida).
   final ValueNotifier<bool> ativo = ValueNotifier(true);
@@ -89,6 +106,13 @@ class AssistenteLocal {
 
   CapacidadeDispositivo _capacidade = const CapacidadeDispositivo.indisponivel();
   CapacidadeDispositivo get capacidade => _capacidade;
+  MotorIaLocal get motor => _motor;
+
+  bool get iaAvancadaPronta =>
+      _capacidade.suportaModeloLocal &&
+      modeloLocalAtivo.value &&
+      (_motor.estado.value == EstadoModeloLocal.pronto ||
+          _motor.estado.value == EstadoModeloLocal.carregado);
 
   Future<void> carregar() async {
     _capacidade = await _detector.detectar();
@@ -99,6 +123,7 @@ class AssistenteLocal {
       modeloLocalAtivo.value = false;
       return;
     }
+    await _motor.inicializar();
     final salvoModelo = await _repo.obterPreferencia(_chaveModeloLocal);
     modeloLocalAtivo.value = salvoModelo == '1';
   }
@@ -115,6 +140,174 @@ class AssistenteLocal {
     }
     modeloLocalAtivo.value = valor;
     await _repo.salvarPreferencia(_chaveModeloLocal, valor ? '1' : '0');
+    if (!valor) {
+      await _motor.liberarMemoria();
+    }
+  }
+
+  Future<void> liberarMemoria() => _motor.liberarMemoria();
+
+  /// Interpreta texto livre usando Camada 1 e, quando a IA local avançada está
+  /// pronta e faltou algum campo (ex.: categoria), tenta refinar via JSON.
+  Future<RascunhoLancamento> interpretarTextoInteligente(
+    String textoOriginal, {
+    required TipoLancamento tipoPadrao,
+    required DateTime hoje,
+    required List<Categoria> categorias,
+    required List<Conta> contas,
+    required List<Cartao> cartoes,
+  }) async {
+    final base = interpretarTextoRapido(
+      textoOriginal,
+      tipoPadrao: tipoPadrao,
+      hoje: hoje,
+      categorias: categorias,
+      contas: contas,
+      cartoes: cartoes,
+    );
+    if (!iaAvancadaPronta ||
+        (base.descricao != null &&
+            base.valorCentavos != null &&
+            base.categoriaId != null)) {
+      return base;
+    }
+
+    final tipoCat = base.tipo == TipoLancamento.receita
+        ? TipoCategoria.receita
+        : TipoCategoria.despesa;
+    final nomesCats = categorias
+        .where((c) => c.tipo == tipoCat)
+        .map((c) => c.nome)
+        .take(20)
+        .join(', ');
+
+    final resposta = await _motor.gerarTexto(
+      sistema:
+          'Você extrai dados de um lançamento financeiro em português do Brasil. '
+          'Responda APENAS um objeto JSON válido com as chaves opcionais: '
+          '"descricao" (string curta), "categoria" (uma das categorias listadas ou null). '
+          'Nunca inclua explicações fora do JSON.',
+      prompt:
+          'Texto: "$textoOriginal"\n'
+          'Categorias disponíveis: [$nomesCats]\n'
+          'JSON:',
+      maxTokens: 90,
+    );
+    if (resposta == null) return base;
+
+    final jsonMapa = _extrairJson(resposta);
+    if (jsonMapa == null) return base;
+
+    final descIa = (jsonMapa['descricao'] as String?)?.trim();
+    final catIa = (jsonMapa['categoria'] as String?)?.trim();
+    int? catIdIa;
+    if (base.categoriaId == null && catIa != null && catIa.isNotEmpty) {
+      final normIa = _normalizar(catIa);
+      for (final c in categorias.where((c) => c.tipo == tipoCat)) {
+        if (_normalizar(c.nome) == normIa) {
+          catIdIa = c.id;
+          break;
+        }
+      }
+    }
+
+    return RascunhoLancamento(
+      tipo: base.tipo,
+      descricao: (base.descricao == null && descIa != null && descIa.isNotEmpty)
+          ? descIa
+          : base.descricao,
+      valorCentavos: base.valorCentavos,
+      data: base.data,
+      categoriaId: base.categoriaId ?? catIdIa,
+      origemChave: base.origemChave,
+      parcelas: base.parcelas,
+      fixa: base.fixa,
+    );
+  }
+
+  /// Gera explicação amigável do mês a partir de números já calculados em centavos.
+  Future<ExplicacaoMensal> explicarMes(
+    Relatorio rel, {
+    required int ano,
+    required int mes,
+  }) async {
+    final mesNome = '${nomeMes(mes)} de $ano';
+    if (rel.totalReceitas == 0 && rel.totalDespesas == 0) {
+      return ExplicacaoMensal(
+        texto:
+            'Ainda não há receitas nem despesas registradas em $mesNome. '
+            'Assim que você adicionar seus primeiros lançamentos, mostro o resumo aqui.',
+        usouIaLocal: false,
+      );
+    }
+
+    final top3 = rel.despesas.take(3).toList();
+    final resumoTop = top3
+        .map(
+          (c) =>
+              '${c.nome}: ${formatarMoeda(c.valor)} (${c.percentual.toStringAsFixed(0)}%)',
+        )
+        .join('; ');
+
+    if (iaAvancadaPronta) {
+      final resposta = await _motor.gerarTexto(
+        sistema:
+            'Você é um assistente financeiro gentil e objetivo em português do Brasil. '
+            'Escreva no máximo 3 tópicos curtos (usando "• ") explicando o mês de forma amigável, '
+            'sem julgamentos e usando EXATAMENTE os valores informados, sem inventar números.',
+        prompt:
+            'Mês: $mesNome\n'
+            'Receitas: ${formatarMoeda(rel.totalReceitas)}\n'
+            'Despesas: ${formatarMoeda(rel.totalDespesas)}\n'
+            'Saldo: ${formatarMoeda(rel.saldoLiquido)}\n'
+            'Principais gastos: ${resumoTop.isEmpty ? 'nenhum' : resumoTop}\n'
+            'Resumo em 3 tópicos curtos:',
+        maxTokens: 200,
+      );
+      if (resposta != null && resposta.length >= 20) {
+        return ExplicacaoMensal(texto: resposta, usouIaLocal: true);
+      }
+    }
+
+    // Fallback determinístico 100% exato (também usado quando o modelo não está baixado)
+    final linhas = <String>[];
+    if (rel.saldoLiquido >= 0) {
+      linhas.add(
+        '• Em $mesNome você somou ${formatarMoeda(rel.totalReceitas)} em receitas e '
+        '${formatarMoeda(rel.totalDespesas)} em despesas, fechando com saldo positivo de ${formatarMoeda(rel.saldoLiquido)}.',
+      );
+    } else {
+      linhas.add(
+        '• Em $mesNome as despesas (${formatarMoeda(rel.totalDespesas)}) ficaram '
+        '${formatarMoeda(rel.saldoLiquido.abs())} acima das receitas (${formatarMoeda(rel.totalReceitas)}).',
+      );
+    }
+    if (top3.isNotEmpty) {
+      final maior = top3.first;
+      linhas.add(
+        '• Seu maior foco de gasto foi ${maior.nome} (${formatarMoeda(maior.valor)}, '
+        '${maior.percentual.toStringAsFixed(0)}% das despesas).',
+      );
+      if (top3.length > 1) {
+        final demais = top3.skip(1).map((c) => c.nome).join(' e ');
+        linhas.add(
+          '• Logo atrás vieram $demais — vale acompanhar esses grupos no próximo mês.',
+        );
+      }
+    }
+    return ExplicacaoMensal(texto: linhas.join('\n\n'), usouIaLocal: false);
+  }
+
+  static Map<String, dynamic>? _extrairJson(String texto) {
+    final ini = texto.indexOf('{');
+    final fim = texto.lastIndexOf('}');
+    if (ini < 0 || fim <= ini) return null;
+    try {
+      final decoded = jsonDecode(texto.substring(ini, fim + 1));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------- Parser rápido em pt-BR ----------

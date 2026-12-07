@@ -213,8 +213,8 @@ class LancamentoFormViewModel extends BaseViewModel {
     notificar();
   }
 
-  RascunhoLancamento aplicarTextoRapido(String texto) {
-    final rascunho = _assistente.interpretarTextoRapido(
+  Future<RascunhoLancamento> aplicarTextoRapido(String texto) async {
+    final rascunho = await _assistente.interpretarTextoInteligente(
       texto,
       tipoPadrao: _tipo,
       hoje: _agora(),
@@ -222,7 +222,7 @@ class LancamentoFormViewModel extends BaseViewModel {
       contas: _contas,
       cartoes: _cartoes,
     );
-    if (!rascunho.temAlgoUtil) return rascunho;
+    if (descartado || !rascunho.temAlgoUtil) return rascunho;
 
     if (rascunho.tipo != _tipo) {
       definirTipo(rascunho.tipo);

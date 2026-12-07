@@ -96,8 +96,33 @@ class Principal extends StatefulWidget {
   State<Principal> createState() => _PrincipalState();
 }
 
-class _PrincipalState extends State<Principal> {
+class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   int _aba = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      app.assistente.liberarMemoria();
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    app.assistente.liberarMemoria();
+  }
 
   static const _paginas = <Widget>[
     HomePage(),

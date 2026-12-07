@@ -61,10 +61,11 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     super.dispose();
   }
 
-  void _aplicarTextoRapido() {
+  Future<void> _aplicarTextoRapido() async {
     final texto = _textoRapido.text.trim();
     if (texto.isEmpty) return;
-    final rascunho = _vm.aplicarTextoRapido(texto);
+    final rascunho = await _vm.aplicarTextoRapido(texto);
+    if (!mounted) return;
     if (!rascunho.temAlgoUtil) {
       mostrarMensagem(
         context,

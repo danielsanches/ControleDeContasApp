@@ -1,8 +1,10 @@
 import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/capacidade_dispositivo.dart';
+import 'package:contas_simples/data/motor_ia_local.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -12,6 +14,46 @@ class _DetectorFalso extends DetectorCapacidade {
 
   @override
   Future<CapacidadeDispositivo> detectar() async => resultado;
+}
+
+class _MotorIaFalso implements MotorIaLocal {
+  _MotorIaFalso({
+    EstadoModeloLocal inicial = EstadoModeloLocal.pronto,
+    this.resposta,
+  }) : estado = ValueNotifier(inicial);
+
+  @override
+  final ValueNotifier<EstadoModeloLocal> estado;
+  @override
+  final ValueNotifier<double> progressoDownload = ValueNotifier(0);
+  @override
+  String? ultimoErro;
+  final String? resposta;
+  int chamadasGerar = 0;
+
+  @override
+  Future<void> inicializar() async {}
+  @override
+  Future<void> baixarModelo() async {}
+  @override
+  void cancelarDownload() {}
+  @override
+  Future<void> removerModelo() async {
+    estado.value = EstadoModeloLocal.naoBaixado;
+  }
+
+  @override
+  Future<String?> gerarTexto({
+    required String sistema,
+    required String prompt,
+    int maxTokens = 220,
+  }) async {
+    chamadasGerar++;
+    return resposta;
+  }
+
+  @override
+  Future<void> liberarMemoria() async {}
 }
 
 Future<(Database, Repositorio)> _abrirBancoEmMemoria() async {
@@ -254,6 +296,115 @@ void main() {
       expect(dica, isNotNull);
       expect(dica!.tom, TomDica.atencao);
       expect(dica.titulo, contains(catDespesa.nome));
+    });
+  });
+
+  group('Fase 2: Motor IA local (explicarMes e refinamento JSON)', () {
+    test('explicarMes usa IA local quando pronta e cai para resumo local se indisponivel', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final graficoVazio = RelGrafico(const [], const []);
+      final evolucaoVazia = RelEvolucao(
+        graficoVazio,
+        graficoVazio,
+        graficoVazio,
+      );
+      final rel = Relatorio(
+        totalReceitas: 500000,
+        totalDespesas: 200000,
+        despesas: [
+          RelCategoria(
+            id: 1,
+            nome: 'Moradia',
+            icone: 'bi-house',
+            cor: '#74bc8c',
+            valor: 150000,
+            percentual: 75,
+            subItens: const [],
+          ),
+        ],
+        receitas: const [],
+        evolucaoDespesas: evolucaoVazia,
+        evolucaoReceitas: evolucaoVazia,
+      );
+
+      final motor = _MotorIaFalso(
+        resposta: '• Mês bem equilibrado com saldo positivo de R\$ 3.000,00.',
+      );
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(
+          const CapacidadeDispositivo(
+            totalRamBytes: 6000000000,
+            availRamBytes: 3000000000,
+            freeStorageBytes: 5000000000,
+            isLowRamDevice: false,
+            is64Bit: true,
+            android: true,
+          ),
+        ),
+        motor: motor,
+      );
+      await assistente.carregar();
+
+      // Desligado por padrão -> usa fallback determinístico sem chamar motor
+      final fallback = await assistente.explicarMes(rel, ano: 2026, mes: 12);
+      expect(fallback.usouIaLocal, isFalse);
+      expect(fallback.texto, contains('Moradia'));
+      expect(motor.chamadasGerar, 0);
+
+      // Ativando modelo local -> usa resposta do motor offline
+      await assistente.definirModeloLocalAtivo(true);
+      final comIa = await assistente.explicarMes(rel, ano: 2026, mes: 12);
+      expect(comIa.usouIaLocal, isTrue);
+      expect(motor.chamadasGerar, 1);
+    });
+
+    test('interpretarTextoInteligente refina categoria via JSON do motor local', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final motor = _MotorIaFalso(
+        resposta: '{"descricao": "Presente aniversário", "categoria": "Lazer"}',
+      );
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(
+          const CapacidadeDispositivo(
+            totalRamBytes: 6000000000,
+            availRamBytes: 3000000000,
+            freeStorageBytes: 5000000000,
+            isLowRamDevice: false,
+            is64Bit: true,
+            android: true,
+          ),
+        ),
+        motor: motor,
+      );
+      await assistente.carregar();
+      await assistente.definirModeloLocalAtivo(true);
+
+      final rascunho = await assistente.interpretarTextoInteligente(
+        'presente da tia 120',
+        tipoPadrao: TipoLancamento.despesa,
+        hoje: DateTime(2026, 12, 7),
+        categorias: [
+          Categoria(
+            id: 77,
+            nome: 'Lazer',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-gift',
+            cor: '#f082ac',
+          ),
+        ],
+        contas: const [],
+        cartoes: const [],
+      );
+
+      expect(rascunho.valorCentavos, 12000);
+      expect(rascunho.categoriaId, 77);
+      expect(motor.chamadasGerar, 1);
     });
   });
 }

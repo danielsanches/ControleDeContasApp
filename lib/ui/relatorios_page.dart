@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../app.dart';
+import '../data/assistente_local.dart';
 import '../models.dart';
 import '../viewmodel/relatorios_viewmodel.dart';
 import 'componentes.dart';
@@ -40,6 +42,18 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
       builder: (c) => _BaseCartaoSheet(atual: _vm.filtros.baseCartao),
     );
     if (escolha != null) await _vm.definirBaseCartao(escolha);
+  }
+
+  Future<void> _explicarMes(Relatorio rel) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ExplicacaoMesSheet(
+        ano: _vm.ano,
+        mes: _vm.mes,
+        futuro: app.assistente.explicarMes(rel, ano: _vm.ano, mes: _vm.mes),
+      ),
+    );
   }
 
   Future<void> _abrirFiltros() async {
@@ -162,6 +176,20 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
                         ),
                       ),
                     ),
+                    if (app.assistente.ativo.value) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _explicarMes(rel),
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Explicar meu mês'),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     SegmentedButton<bool>(
                       segments: const [
@@ -723,6 +751,91 @@ class _BaseCartaoSheet extends StatelessWidget {
                   'parceladas, cada parcela conta na sua própria data.',
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _ExplicacaoMesSheet extends StatelessWidget {
+  const _ExplicacaoMesSheet({
+    required this.ano,
+    required this.mes,
+    required this.futuro,
+  });
+
+  final int ano;
+  final int mes;
+  final Future<ExplicacaoMensal> futuro;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: FutureBuilder<ExplicacaoMensal>(
+          future: futuro,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Analisando seus números no aparelho...'),
+                  ],
+                ),
+              );
+            }
+            final res = snap.data;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Resumo de ${nomeMes(mes)} de $ano',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  res?.usouIaLocal == true
+                      ? 'Gerado 100% offline pela IA local'
+                      : 'Resumo rápido local (100% offline)',
+                  style: TextStyle(fontSize: 12, color: context.corSuave),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  res?.texto ?? 'Não foi possível gerar o resumo deste mês.',
+                  style: const TextStyle(fontSize: 14, height: 1.45),
+                ),
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Entendi'),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

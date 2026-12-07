@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../data/motor_ia_local.dart';
 import 'util.dart';
 
 import 'backup_page.dart';
@@ -252,38 +253,141 @@ class _SeletorAssistente extends StatelessWidget {
         const Divider(indent: 70),
         ValueListenableBuilder<bool>(
           valueListenable: assistente.modeloLocalAtivo,
-          builder: (context, ativo, _) => SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 4,
-            ),
-            secondary: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: const Color(0xFF6BAED6).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(13),
+          builder: (context, ativo, _) => Column(
+            children: [
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                secondary: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6BAED6).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    Icons.memory_rounded,
+                    color: Color(0xFF6BAED6),
+                  ),
+                ),
+                title: const Text(
+                  'IA local avançada (offline)',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  cap.resumoStatus,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: cap.suportaModeloLocal && ativo,
+                onChanged: cap.suportaModeloLocal
+                    ? assistente.definirModeloLocalAtivo
+                    : null,
               ),
-              child: const Icon(
-                Icons.memory_rounded,
-                color: Color(0xFF6BAED6),
-              ),
-            ),
-            title: const Text(
-              'IA local avançada (offline)',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              cap.resumoStatus,
-              style: const TextStyle(fontSize: 12),
-            ),
-            value: cap.suportaModeloLocal && ativo,
-            onChanged: cap.suportaModeloLocal
-                ? assistente.definirModeloLocalAtivo
-                : null,
+              if (cap.suportaModeloLocal && ativo)
+                _PainelModeloLocal(motor: assistente.motor),
+            ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PainelModeloLocal extends StatelessWidget {
+  const _PainelModeloLocal({required this.motor});
+  final MotorIaLocal motor;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<EstadoModeloLocal>(
+      valueListenable: motor.estado,
+      builder: (context, estado, _) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${InfoModeloLocal.nome} • ${InfoModeloLocal.tamanhoRotulo}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (estado == EstadoModeloLocal.baixando)
+                ValueListenableBuilder<double>(
+                  valueListenable: motor.progressoDownload,
+                  builder: (context, prog, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(value: prog > 0 ? prog : null),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            prog > 0
+                                ? 'Baixando modelo (${(prog * 100).toStringAsFixed(0)}%)...'
+                                : 'Conectando para download...',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          TextButton(
+                            onPressed: motor.cancelarDownload,
+                            child: const Text('Cancelar'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else if (estado == EstadoModeloLocal.pronto ||
+                  estado == EstadoModeloLocal.carregado)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        estado == EstadoModeloLocal.carregado
+                            ? 'Modelo baixado e ativo na memória.'
+                            : 'Modelo baixado e pronto para uso offline.',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await motor.removerModelo();
+                        if (context.mounted) {
+                          mostrarMensagem(context, 'Modelo removido.');
+                        }
+                      },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('Apagar'),
+                    ),
+                  ],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      motor.ultimoErro ??
+                          'Baixe uma única vez (Wi-Fi recomendado). Todos os dados permanecem no aparelho.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: motor.baixarModelo,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Baixar modelo offline'),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
