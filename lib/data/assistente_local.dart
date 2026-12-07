@@ -458,43 +458,87 @@ class AssistenteLocal {
     );
   }
 
+  static String _corrigirDigitosOcr(String linha) {
+    // Corrige confusões comuns de OCR em valores: "240,OO", "240,0O", "158,9OF1"
+    return linha
+        .replaceAllMapped(
+          RegExp(r'(\d[.,]\s*)([Oo]{1,2})(?!\d)'),
+          (m) => '${m.group(1)}${'0' * m.group(2)!.length}',
+        )
+        .replaceAllMapped(
+          RegExp(r'(\d[.,]\s*\d)([Oo])(?!\d)'),
+          (m) => '${m.group(1)}0',
+        )
+        .replaceAllMapped(
+          RegExp(r'(\d[.,]\s*)([Oo])(\d)(?!\d)'),
+          (m) => '${m.group(1)}0${m.group(3)}',
+        )
+        .replaceAllMapped(
+          RegExp(r'(r\$\s*\d+)([Oo]+)(?=[.,])', caseSensitive: false),
+          (m) => '${m.group(1)}${'0' * m.group(2)!.length}',
+        );
+  }
+
   static int? _extrairValorCupom(List<String> linhas) {
+    // Tolera espaços extras e sufixos fiscais colados (ex.: "R$ 240, 00", "158,90F1")
     final regexMoeda = RegExp(
-      r'(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\b',
+      r'(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*[.,]\s*\d{2}|\d+[.,]\s*\d{2})(?!\d)',
       caseSensitive: false,
     );
     final regexRotulo = RegExp(
       r'valor\s+a\s+pagar|valor\s+total|total\s+r\$|valor\s+pago|valor\s+do\s+pix|\btotal\b',
     );
 
-    // 1) Busca em linhas com rótulo explícito (de baixo para cima, onde fica o total final)
-    for (var i = linhas.length - 1; i >= 0; i--) {
-      final norm = _normalizar(linhas[i]);
+    int? parseMatch(String bruto) {
+      final limpo = bruto.replaceAll(RegExp(r'\s+'), '');
+      final v = _parseValorCentavos(limpo);
+      // Descarta valores absurdos que possam vir de códigos/chaves numéricas
+      if (v == null || v <= 0 || v > 100000000) return null;
+      return v;
+    }
+
+    final linhasCorrigidas = linhas.map(_corrigirDigitosOcr).toList();
+
+    // 1) Busca em linhas com rótulo explícito (de baixo para cima)
+    // Olha na mesma linha e até 3 linhas à frente (OCR em colunas separadas)
+    for (var i = linhasCorrigidas.length - 1; i >= 0; i--) {
+      final norm = _normalizar(linhasCorrigidas[i]);
       if (!regexRotulo.hasMatch(norm)) continue;
-      if (norm.contains('tribut') || norm.contains('imposto')) continue;
-      final matches = regexMoeda.allMatches(linhas[i]).toList();
-      if (matches.isNotEmpty) {
-        final v = _parseValorCentavos(matches.last.group(1)!);
-        if (v != null && v > 0) return v;
+      if (norm.contains('tribut') ||
+          norm.contains('imposto') ||
+          norm.contains('subtotal')) {
+        continue;
       }
-      // Alguns cupons colocam o rótulo em uma linha e o valor na próxima
-      if (i + 1 < linhas.length) {
-        final prox = regexMoeda.firstMatch(linhas[i + 1]);
+      final matches = regexMoeda.allMatches(linhasCorrigidas[i]).toList();
+      if (matches.isNotEmpty) {
+        final v = parseMatch(matches.last.group(1)!);
+        if (v != null) return v;
+      }
+      for (var k = 1; k <= 3 && i + k < linhasCorrigidas.length; k++) {
+        final proxNorm = _normalizar(linhasCorrigidas[i + k]);
+        if (proxNorm.contains('parcela') || proxNorm.contains('troco')) break;
+        final prox = regexMoeda.firstMatch(linhasCorrigidas[i + k]);
         if (prox != null) {
-          final v = _parseValorCentavos(prox.group(1)!);
-          if (v != null && v > 0) return v;
+          final v = parseMatch(prox.group(1)!);
+          if (v != null) return v;
         }
       }
     }
 
     // 2) Fallback: maior valor monetário com 2 casas decimais no cupom
     int? maior;
-    for (final l in linhas) {
+    for (final l in linhasCorrigidas) {
       final norm = _normalizar(l);
-      if (norm.contains('troco') || norm.contains('tribut')) continue;
+      if (norm.contains('troco') ||
+          norm.contains('tribut') ||
+          norm.contains('imposto') ||
+          norm.contains('cnpj') ||
+          norm.contains('cpf')) {
+        continue;
+      }
       for (final m in regexMoeda.allMatches(l)) {
-        final v = _parseValorCentavos(m.group(1)!);
-        if (v != null && v > 0 && (maior == null || v > maior)) {
+        final v = parseMatch(m.group(1)!);
+        if (v != null && (maior == null || v > maior)) {
           maior = v;
         }
       }
@@ -525,19 +569,51 @@ class AssistenteLocal {
 
   static String? _extrairEstabelecimentoCupom(List<String> linhas) {
     final ignorar = RegExp(
-      r'^(cnpj|cpf|ie\b|im\b|danfe|nfc-?e|extrato|cupom\s+fiscal|documento\s+auxiliar|comprovante|via\s+cliente|via\s+estabelecimento|rua\b|av\b|avenida|cep\b|fone|tel\b|www\.|http)',
+      r'^(cnpj|cpf|ie\b|im\b|danfe|nfc-?e|extrato|cupom\s+fiscal|documento\s+auxiliar|comprovante|via\s+cliente|via\s+estabelecimento|rua\b|av\b|avenida|cep\b|fone|tel\b|www\.|http|data\b|subtotal|total|valor|forma\s+de|cartao|parcela|obrigado|volte\s+sempre|\d{3}\s+)',
     );
-    for (final l in linhas.take(8)) {
+    final comercio = RegExp(
+      r'\b(ltda|s/a|eireli|me\b|epp\b|drogaria|farmacia|supermercado|mercado|atacadao|padaria|restaurante|lanchonete|posto|auto\s+posto|loja|comercio|panificadora|acougue|hortifruti)\b',
+    );
+
+    bool candidataValida(String l) {
       final limpa = l.replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (limpa.length < 3 || limpa.length > 48) continue;
+      if (limpa.length < 4 || limpa.length > 52) return false;
+      if (limpa.contains('...')) return false;
       final norm = _normalizar(limpa);
-      if (ignorar.hasMatch(norm)) continue;
-      if (!RegExp(r'[a-z]{3,}').hasMatch(norm)) continue;
-      // Evita linhas que são quase só dígitos/códigos
+      if (ignorar.hasMatch(norm)) return false;
+      if (!RegExp(r'[a-z]{3,}').hasMatch(norm)) return false;
       final letras = RegExp(r'[a-z]').allMatches(norm).length;
-      if (letras < limpa.length * 0.45) continue;
-      final lower = limpa.toLowerCase();
-      return '${lower[0].toUpperCase()}${lower.substring(1)}';
+      return letras >= limpa.length * 0.5;
+    }
+
+    String formatar(String s) {
+      final limpa = s.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+      return '${limpa[0].toUpperCase()}${limpa.substring(1)}';
+    }
+
+    // 1) Âncora principal: 1 ou 2 linhas imediatamente acima do CNPJ
+    for (var i = 0; i < linhas.length; i++) {
+      if (_normalizar(linhas[i]).contains('cnpj')) {
+        for (var k = 1; k <= 2 && i - k >= 0; k++) {
+          if (candidataValida(linhas[i - k])) {
+            return formatar(linhas[i - k]);
+          }
+        }
+      }
+    }
+
+    // 2) Linha que contém termos típicos de estabelecimento/razão social
+    for (final l in linhas.take(12)) {
+      if (candidataValida(l) && comercio.hasMatch(_normalizar(l))) {
+        return formatar(l);
+      }
+    }
+
+    // 3) Fallback: primeira linha válida no topo do cupom
+    for (final l in linhas.take(8)) {
+      if (candidataValida(l)) {
+        return formatar(l);
+      }
     }
     return null;
   }

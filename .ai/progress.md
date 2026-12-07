@@ -179,3 +179,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Adicionadas regras `-keep` para `com.google.mlkit.**` e `com.google.android.gms.**` em `android/app/proguard-rules.pro` (evita remoção/ofuscação pelo R8 no APK release).
 - Adicionado `catch` com feedback visual de erro em `LancamentoFormPage._lerCupom` e suporte a `ImagePicker.retrieveLostData()` (`recuperarTextoPendente`) para recuperar fotos caso o Android recrie a `Activity` ao retornar da câmera.
 - Validado: `flutter analyze` limpo, `flutter test` com 90/90 testes passando e APKs split reconstruídos. Pendente: validar novamente no aparelho físico; não commitado.
+
+## 2026-12-07 — Refinamento do parser de cupom OCR e SafeArea no formulário
+- `AssistenteLocal._extrairEstabelecimentoCupom`: ancorado 1–2 linhas acima do `CNPJ` e priorizando termos de razão social/comércio (`LTDA`, `DROGARIA`, `SUPERMERCADO`, etc.), ignorando ruídos curtos/reticências capturados fora do cupom ao fotografar tela.
+- `AssistenteLocal._extrairValorCupom`: tolera espaços/pontos do OCR (`240, 00` / `240.00`) e procura até 3 linhas após `VALOR A PAGAR`/`TOTAL` (quando o ML Kit separa colunas em blocos).
+- `LancamentoFormPage`: adicionado `SafeArea(top: false)` e margem inferior no `ListView` para o botão `Salvar` não encostar na barra de navegação do Android.
+- Validado: `flutter analyze` limpo e `flutter test` com 90/90 testes passando (teste de cupom atualizado simulando ruído externo e colunas separadas). Não commitado.

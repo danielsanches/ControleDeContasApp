@@ -273,10 +273,12 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
           ),
           body: !_vm.pronto
               ? const Center(child: CircularProgressIndicator())
-              : Form(
-                  key: _chave,
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
+              : SafeArea(
+                  top: false,
+                  child: Form(
+                    key: _chave,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                     children: [
                       if (!_vm.edicao &&
                           _vm.assistenteAtivo &&
@@ -515,6 +517,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                       const SizedBox(height: 16),
                     ],
                   ),
+                ),
                 ),
         );
       },

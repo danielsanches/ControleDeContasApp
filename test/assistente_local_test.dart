@@ -522,13 +522,16 @@ void main() {
       expect(assistente.leituraCupomDisponivel, isFalse);
 
       const cupomParcelado = '''
+Ula ga...
 DANFE NFC-E
+DROGARIA SAO PAULO LTDA
 CNPJ: 12.345.678/0001-99
-DROGARIA SAO PAULO
 RUA DAS FLORES 123
 DATA EMISSAO: 07/12/2026 14:22
-SUBTOTAL R\$ 240,00
-VALOR A PAGAR R\$ 240,00
+002 PROTETOR SOLAR R\$ 95,10
+SUBTOTAL
+VALOR A PAGAR
+R\$ 240, 00
 FORMA DE PAGAMENTO:
 CARTAO DE CREDITO PARCELADO 3X
 ''';
@@ -555,7 +558,7 @@ CARTAO DE CREDITO PARCELADO 3X
       expect(res.rascunho.data, DateTime(2026, 12, 7));
       expect(res.rascunho.origemChave, 'cartao:9');
       expect(res.rascunho.categoriaId, 5);
-      expect(res.rascunho.descricao, 'Drogaria sao paulo');
+      expect(res.rascunho.descricao, 'Drogaria sao paulo ltda');
     });
 
     test('identifica compra paga a vista no debito/pix usando conta', () async {
@@ -571,7 +574,7 @@ CARTAO DE CREDITO PARCELADO 3X
 CUPOM FISCAL ELETRONICO
 SUPERMERCADO BOM PRECO
 06/12/2026
-TOTAL R\$ 158,90
+TOTAL R\$ 158,9OF1
 CARTAO DE DEBITO A VISTA
 ''';
 
