@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/assistente_local.dart';
 import '../data/leitor_comprovante.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
@@ -49,7 +50,33 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
       _valor.text = textoMoedaDe(e.valor);
       _observacao.text = e.observacao ?? '';
     }
-    _vm.carregar();
+    _vm.carregar().then((_) {
+      if (mounted && !_vm.edicao && _vm.leituraCupomDisponivel) {
+        _recuperarCupomPendente();
+      }
+    });
+  }
+
+  Future<void> _recuperarCupomPendente() async {
+    final res = await _vm.recuperarComprovantePendente();
+    if (!mounted || res == null || !res.rascunho.temAlgoUtil) return;
+    _preencherDoComprovante(res);
+  }
+
+  void _preencherDoComprovante(ResultadoComprovante res) {
+    final r = res.rascunho;
+    if (r.descricao != null) _descricao.text = r.descricao!;
+    if (r.valorCentavos != null && r.valorCentavos! > 0) {
+      _valor.text = textoMoedaDe(r.valorCentavos!);
+    }
+    _parcelas.text = r.parcelas != null ? '${r.parcelas}' : '';
+    if (_descricao.text.trim().length >= 3) {
+      _vm.atualizarSugestao(_descricao.text);
+    }
+    mostrarMensagem(
+      context,
+      'Cupom lido: ${res.resumoPagamento}. Confira antes de salvar.',
+    );
   }
 
   @override
@@ -101,19 +128,11 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
         );
         return;
       }
-      final r = res.rascunho;
-      if (r.descricao != null) _descricao.text = r.descricao!;
-      if (r.valorCentavos != null && r.valorCentavos! > 0) {
-        _valor.text = textoMoedaDe(r.valorCentavos!);
+      _preencherDoComprovante(res);
+    } catch (e) {
+      if (mounted) {
+        mostrarMensagem(context, 'Erro ao ler o cupom: $e', erro: true);
       }
-      _parcelas.text = r.parcelas != null ? '${r.parcelas}' : '';
-      if (_descricao.text.trim().length >= 3) {
-        _vm.atualizarSugestao(_descricao.text);
-      }
-      mostrarMensagem(
-        context,
-        'Cupom lido: ${res.resumoPagamento}. Confira antes de salvar.',
-      );
     } finally {
       if (mounted) setState(() => _lendoCupom = false);
     }

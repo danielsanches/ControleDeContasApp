@@ -274,6 +274,25 @@ class LancamentoFormViewModel extends BaseViewModel {
     return res;
   }
 
+  Future<ResultadoComprovante?> recuperarComprovantePendente() async {
+    if (edicao || !leituraCupomDisponivel) return null;
+    final textoOcr = await _assistente.leitorComprovante
+        .recuperarTextoPendente();
+    if (descartado || textoOcr == null || textoOcr.trim().isEmpty) return null;
+    final res = await _assistente.interpretarTextoComprovante(
+      textoOcr,
+      hoje: _agora(),
+      categorias: _categorias,
+      contas: _contas,
+      cartoes: _cartoes,
+    );
+    if (descartado) return null;
+    if (res.rascunho.temAlgoUtil) {
+      _aplicarRascunhoNoEstado(res.rascunho);
+    }
+    return res;
+  }
+
   Future<void> atualizarSugestao(String descricao) async {
     if (edicao || !_assistente.ativo.value) {
       if (_sugestao != null) {

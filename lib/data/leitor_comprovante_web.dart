@@ -7,6 +7,9 @@ class LeitorComprovanteNativo implements LeitorComprovante {
 
   @override
   Future<String?> lerTexto(OrigemImagemComprovante origem) async => null;
+
+  @override
+  Future<String?> recuperarTextoPendente() async => null;
 }
 
 LeitorComprovante criarLeitorComprovante() => LeitorComprovanteNativo();

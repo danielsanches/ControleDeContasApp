@@ -15,6 +15,9 @@ class _LeitorFalso implements LeitorComprovante {
 
   @override
   Future<String?> lerTexto(OrigemImagemComprovante origem) async => null;
+
+  @override
+  Future<String?> recuperarTextoPendente() async => null;
 }
 
 class _DetectorFalso extends DetectorCapacidade {

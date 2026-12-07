@@ -174,3 +174,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `AssistenteLocal.analisarCategorias` agora também sugere subcategorias (até 6) para categorias principais já cadastradas (ex.: `Carro` → Combustível, Manutenção, Seguro, IPVA, Estacionamento; além de Casa/Moradia, Alimentação, Saúde, Educação, Lazer e Pets), filtrando as já existentes e herdando `paiId` e cor da categoria pai.
 - `CategoriasPage`: painel de ajuda exibe as seções `SUBCATEGORIAS SUGERIDAS` e `CATEGORIAS SUGERIDAS` com criação em 1 toque.
 - Validado: `flutter analyze` limpo e `flutter test` com 88/88 testes passando (1 novo teste em `test/assistente_local_test.dart`). Não commitado.
+
+## 2026-12-07 — Correção da leitura de cupom (OCR) em build release Android
+- Adicionadas regras `-keep` para `com.google.mlkit.**` e `com.google.android.gms.**` em `android/app/proguard-rules.pro` (evita remoção/ofuscação pelo R8 no APK release).
+- Adicionado `catch` com feedback visual de erro em `LancamentoFormPage._lerCupom` e suporte a `ImagePicker.retrieveLostData()` (`recuperarTextoPendente`) para recuperar fotos caso o Android recrie a `Activity` ao retornar da câmera.
+- Validado: `flutter analyze` limpo, `flutter test` com 90/90 testes passando e APKs split reconstruídos. Pendente: validar novamente no aparelho físico; não commitado.

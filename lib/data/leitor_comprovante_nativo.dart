@@ -12,6 +12,18 @@ class LeitorComprovanteNativo implements LeitorComprovante {
   @override
   bool get suportado => Platform.isAndroid;
 
+  Future<String?> _processarCaminho(String caminho) async {
+    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    try {
+      final input = InputImage.fromFilePath(caminho);
+      final resultado = await recognizer.processImage(input);
+      final texto = resultado.text.trim();
+      return texto.isEmpty ? null : texto;
+    } finally {
+      await recognizer.close();
+    }
+  }
+
   @override
   Future<String?> lerTexto(OrigemImagemComprovante origem) async {
     if (!suportado) return null;
@@ -23,15 +35,18 @@ class LeitorComprovanteNativo implements LeitorComprovante {
       maxWidth: 2048,
     );
     if (foto == null) return null;
+    return _processarCaminho(foto.path);
+  }
 
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+  @override
+  Future<String?> recuperarTextoPendente() async {
+    if (!suportado) return null;
     try {
-      final input = InputImage.fromFilePath(foto.path);
-      final resultado = await recognizer.processImage(input);
-      final texto = resultado.text.trim();
-      return texto.isEmpty ? null : texto;
-    } finally {
-      await recognizer.close();
+      final lost = await _picker.retrieveLostData();
+      if (lost.isEmpty || lost.file == null) return null;
+      return await _processarCaminho(lost.file!.path);
+    } catch (_) {
+      return null;
     }
   }
 }
