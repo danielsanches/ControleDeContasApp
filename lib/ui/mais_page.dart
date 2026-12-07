@@ -98,6 +98,8 @@ class MaisPage extends StatelessWidget {
           const SizedBox(height: 22),
           grupo('Aparência', [const _SeletorTema()]),
           const SizedBox(height: 22),
+          grupo('Assistente', [const _SeletorAssistente()]),
+          const SizedBox(height: 22),
           if (app.seguranca.plataformaSuportada) ...[
           grupo('Segurança', [const _SeletorBiometria()]),
           const SizedBox(height: 22),
@@ -200,6 +202,88 @@ class _SeletorTema extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SeletorAssistente extends StatelessWidget {
+  const _SeletorAssistente();
+
+  @override
+  Widget build(BuildContext context) {
+    final assistente = app.assistente;
+    final cap = assistente.capacidade;
+
+    return Column(
+      children: [
+        ValueListenableBuilder<bool>(
+          valueListenable: assistente.ativo,
+          builder: (context, ativo, _) => SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 4,
+            ),
+            secondary: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(
+                Icons.auto_awesome_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            title: const Text(
+              'Dicas e preenchimento rápido',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Sugestões locais pelo seu histórico e resumo discreto na tela inicial',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: ativo,
+            onChanged: assistente.definirAtivo,
+          ),
+        ),
+        const Divider(indent: 70),
+        ValueListenableBuilder<bool>(
+          valueListenable: assistente.modeloLocalAtivo,
+          builder: (context, ativo, _) => SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 4,
+            ),
+            secondary: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFF6BAED6).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(
+                Icons.memory_rounded,
+                color: Color(0xFF6BAED6),
+              ),
+            ),
+            title: const Text(
+              'IA local avançada (offline)',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              cap.resumoStatus,
+              style: const TextStyle(fontSize: 12),
+            ),
+            value: cap.suportaModeloLocal && ativo,
+            onChanged: cap.suportaModeloLocal
+                ? assistente.definirModeloLocalAtivo
+                : null,
+          ),
+        ),
+      ],
     );
   }
 }

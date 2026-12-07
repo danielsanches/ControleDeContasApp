@@ -129,3 +129,12 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Alterado `floatingActionButtonTheme` para `CircleBorder` e trocado o botão `+ Novo` em `lib/ui/lancamentos_page.dart` para `FloatingActionButton` circular apenas com ícone `+` (alinhado com as demais telas).
 - Validado: `flutter analyze` sem issues e `flutter test` com 74 testes passando. Pendente: validação visual em aparelho real; não commitado.
 - Build de publicação `1.0.1+3` (`versionCode = 3`): gerado `build/app/outputs/bundle/release/app-release.aab` (`59,37 MB`) e validada assinatura com `jarsigner -verify` (`jar verified.`) e `keytool -printcert` (`SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`).
+
+
+## 2026-12-07 — Assistente local (Fase 1) e trava de RAM (< 4 GB) no Android
+- Criada a branch `feat/assistente-local` implementando a Camada 1 do assistente 100% offline (Dart + SQLite, sem novos pacotes) e o preparo de hardware para a Fase 2 (SLM local).
+- `MainActivity.kt` + `lib/data/capacidade_dispositivo.dart`: `MethodChannel` (`br.com.contas.contas_simples/dispositivo`) consulta `totalMem`, `availMem`, `freeStorageBytes`, `isLowRamDevice` e `is64Bit`; desabilita automaticamente o switch de IA local avançada em aparelhos com `< 4 GB` (`totalMem < 3,3 GB`), 32-bit, `lowRam`, `< 2 GB` livres ou na web.
+- `lib/data/assistente_local.dart`: parser rápido pt-BR (`interpretarTextoRapido`), sugestão silenciosa de categoria/origem pelo histórico SQLite (`sugerirPorDescricao`), detector de possível duplicidade em memória (`listarRecentes` / `acharDuplicidadeEmLista`) e pulso mensal amigável em centavos (`gerarPulsoMensal`).
+- UI não intrusiva: botão `✨` na `AppBar` de `LancamentoFormPage` para preenchimento rápido sob demanda + `ActionChip` de sugestão + alerta de duplicidade; card único e dispensável `_CardPulso` na `HomePage`; seção `Assistente` em `MaisPage` com controles de ativação e status de RAM.
+- Fora do escopo: integração de engine SLM (LiteRT-LM / Gemini Nano — Fase 2) e entrada por voz/OCR (Fase 3).
+- Validado: `flutter analyze` limpo e `flutter test` com 80 testes passando (6 novos em `test/assistente_local_test.dart`). Pendente: validar leitura real do `MethodChannel` de memória em aparelho Android; não commitado.

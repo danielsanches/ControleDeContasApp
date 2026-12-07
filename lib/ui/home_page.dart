@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../data/assistente_local.dart';
 import '../models.dart';
 import '../viewmodel/home_viewmodel.dart';
 import 'componentes.dart';
@@ -92,6 +93,13 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ],
                         ),
+                        if (_vm.dica != null) ...[
+                          const SizedBox(height: 16),
+                          _CardPulso(
+                            dica: _vm.dica!,
+                            aoFechar: _vm.dispensarDica,
+                          ),
+                        ],
                         const SizedBox(height: 24),
                         Text(
                           'Maiores gastos do mês',
@@ -297,6 +305,74 @@ class _Atalho extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CardPulso extends StatelessWidget {
+  const _CardPulso({required this.dica, required this.aoFechar});
+  final DicaMensal dica;
+  final VoidCallback aoFechar;
+
+  @override
+  Widget build(BuildContext context) {
+    final (cor, icone) = switch (dica.tom) {
+      TomDica.positivo => (context.corReceita, Icons.check_circle_outline),
+      TomDica.atencao => (context.corPendente, Icons.insights_rounded),
+      TomDica.neutro => (
+        Theme.of(context).colorScheme.primary,
+        Icons.auto_awesome_outlined,
+      ),
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: cor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icone, color: cor, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dica.titulo,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    dica.mensagem,
+                    style: TextStyle(
+                      color: context.corSuave,
+                      fontSize: 12.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: aoFechar,
+              tooltip: 'Dispensar',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close_rounded, size: 18, color: context.corSuave),
+            ),
+          ],
         ),
       ),
     );

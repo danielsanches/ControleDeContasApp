@@ -1,0 +1,688 @@
+import 'package:flutter/foundation.dart';
+
+import '../models.dart';
+import '../ui/util.dart';
+import 'capacidade_dispositivo.dart';
+import 'repositorio.dart';
+
+/// Campos extraídos de uma frase curta digitada pelo usuário (nunca salvo sem confirmação).
+class RascunhoLancamento {
+  const RascunhoLancamento({
+    required this.tipo,
+    this.descricao,
+    this.valorCentavos,
+    this.data,
+    this.categoriaId,
+    this.origemChave,
+    this.parcelas,
+    this.fixa = false,
+  });
+
+  final TipoLancamento tipo;
+  final String? descricao;
+  final int? valorCentavos;
+  final DateTime? data;
+  final int? categoriaId;
+  final String? origemChave;
+  final int? parcelas;
+  final bool fixa;
+
+  bool get temAlgoUtil =>
+      (descricao != null && descricao!.isNotEmpty) ||
+      (valorCentavos != null && valorCentavos! > 0) ||
+      categoriaId != null ||
+      origemChave != null;
+}
+
+/// Sugestão silenciosa baseada no histórico de lançamentos do próprio SQLite.
+class SugestaoHistorico {
+  const SugestaoHistorico({
+    this.categoriaId,
+    this.categoriaNome,
+    this.origemChave,
+    this.origemNome,
+  });
+
+  final int? categoriaId;
+  final String? categoriaNome;
+  final String? origemChave;
+  final String? origemNome;
+
+  String get rotulo {
+    final partes = [?categoriaNome, ?origemNome];
+    return partes.join(' • ');
+  }
+}
+
+enum TomDica { positivo, neutro, atencao }
+
+/// Card único, discreto e amigável de acompanhamento do mês.
+class DicaMensal {
+  const DicaMensal({
+    required this.titulo,
+    required this.mensagem,
+    required this.tom,
+  });
+
+  final String titulo;
+  final String mensagem;
+  final TomDica tom;
+}
+
+/// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
+/// Também controla a elegibilidade do modelo local (Camada 2) pela RAM do aparelho.
+class AssistenteLocal {
+  AssistenteLocal(this._repo, {DetectorCapacidade? detector})
+    : _detector = detector ?? DetectorCapacidade();
+
+  static const _chaveAtivo = 'assistente_ativo';
+  static const _chaveModeloLocal = 'assistente_modelo_local';
+
+  final Repositorio _repo;
+  final DetectorCapacidade _detector;
+
+  /// Camada 1 (dicas discretas, sugestão por histórico e entrada rápida).
+  final ValueNotifier<bool> ativo = ValueNotifier(true);
+
+  /// Camada 2 (SLM local): sempre false em aparelhos com < 4 GB de RAM / não elegíveis.
+  final ValueNotifier<bool> modeloLocalAtivo = ValueNotifier(false);
+
+  CapacidadeDispositivo _capacidade = const CapacidadeDispositivo.indisponivel();
+  CapacidadeDispositivo get capacidade => _capacidade;
+
+  Future<void> carregar() async {
+    _capacidade = await _detector.detectar();
+    final salvoAtivo = await _repo.obterPreferencia(_chaveAtivo);
+    ativo.value = salvoAtivo != '0';
+
+    if (!_capacidade.suportaModeloLocal) {
+      modeloLocalAtivo.value = false;
+      return;
+    }
+    final salvoModelo = await _repo.obterPreferencia(_chaveModeloLocal);
+    modeloLocalAtivo.value = salvoModelo == '1';
+  }
+
+  Future<void> definirAtivo(bool valor) async {
+    ativo.value = valor;
+    await _repo.salvarPreferencia(_chaveAtivo, valor ? '1' : '0');
+  }
+
+  Future<void> definirModeloLocalAtivo(bool valor) async {
+    if (valor && !_capacidade.suportaModeloLocal) {
+      modeloLocalAtivo.value = false;
+      return;
+    }
+    modeloLocalAtivo.value = valor;
+    await _repo.salvarPreferencia(_chaveModeloLocal, valor ? '1' : '0');
+  }
+
+  // ---------- Parser rápido em pt-BR ----------
+
+  RascunhoLancamento interpretarTextoRapido(
+    String textoOriginal, {
+    required TipoLancamento tipoPadrao,
+    required DateTime hoje,
+    required List<Categoria> categorias,
+    required List<Conta> contas,
+    required List<Cartao> cartoes,
+  }) {
+    var texto = textoOriginal.trim();
+    if (texto.isEmpty) return RascunhoLancamento(tipo: tipoPadrao);
+
+    var tipo = tipoPadrao;
+    final normalizado = _normalizar(texto);
+
+    // 1) Tipo (receita x despesa)
+    if (RegExp(
+      r'(^|\s)(recebi|recebido|salario|freela|freelance|rendimento|reembolso|pix recebido)(\s|$)',
+    ).hasMatch(normalizado) ||
+        RegExp(r'(^|\s)\+\s*(r\$\s*)?\d').hasMatch(normalizado)) {
+      tipo = TipoLancamento.receita;
+    } else if (RegExp(
+      r'(^|\s)(paguei|gastei|comprei|despesa)(\s|$)',
+    ).hasMatch(normalizado)) {
+      tipo = TipoLancamento.despesa;
+    }
+
+    // 2) Data relativa ou dd/mm
+    DateTime? data;
+    final baseHoje = DateTime(hoje.year, hoje.month, hoje.day);
+    final regexData = RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b');
+    final matchData = regexData.firstMatch(texto);
+    if (matchData != null) {
+      final dia = int.tryParse(matchData.group(1)!) ?? baseHoje.day;
+      final mes = int.tryParse(matchData.group(2)!) ?? baseHoje.month;
+      var ano = baseHoje.year;
+      if (matchData.group(3) != null) {
+        final rawAno = int.tryParse(matchData.group(3)!) ?? baseHoje.year;
+        ano = rawAno < 100 ? 2000 + rawAno : rawAno;
+      }
+      if (mes >= 1 && mes <= 12 && dia >= 1 && dia <= diasNoMes(ano, mes)) {
+        data = DateTime(ano, mes, dia);
+        texto = texto.replaceRange(matchData.start, matchData.end, ' ');
+      }
+    } else if (RegExp(r'\banteontem\b', caseSensitive: false).hasMatch(texto)) {
+      data = baseHoje.subtract(const Duration(days: 2));
+      texto = texto.replaceAll(RegExp(r'\banteontem\b', caseSensitive: false), ' ');
+    } else if (RegExp(r'\bontem\b', caseSensitive: false).hasMatch(texto)) {
+      data = baseHoje.subtract(const Duration(days: 1));
+      texto = texto.replaceAll(RegExp(r'\bontem\b', caseSensitive: false), ' ');
+    } else if (RegExp(r'\bhoje\b', caseSensitive: false).hasMatch(texto)) {
+      data = baseHoje;
+      texto = texto.replaceAll(RegExp(r'\bhoje\b', caseSensitive: false), ' ');
+    }
+
+    // 3) Parcelas ("2x", "em 3x", "4 parcelas")
+    int? parcelas;
+    final regexParcelas = RegExp(
+      r'\b(?:em\s+)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b',
+      caseSensitive: false,
+    );
+    final matchParcelas = regexParcelas.firstMatch(texto);
+    if (matchParcelas != null) {
+      final n = int.tryParse(matchParcelas.group(1)!);
+      if (n != null && n >= 2 && n <= 48) {
+        parcelas = n;
+        texto = texto.replaceRange(matchParcelas.start, matchParcelas.end, ' ');
+      }
+    }
+
+    // 4) Fixa ("fixa", "mensal", "todo mês")
+    var fixa = false;
+    final regexFixa = RegExp(
+      r'\b(fix[ao]|mensal|todo\s+m[eê]s)\b',
+      caseSensitive: false,
+    );
+    if (regexFixa.hasMatch(texto)) {
+      fixa = parcelas == null;
+      texto = texto.replaceAll(regexFixa, ' ');
+    }
+
+    // 5) Valor monetário (ex.: "R$ 1.250,50", "42,50", "42.50", "35")
+    int? valorCentavos;
+    final regexValor = RegExp(
+      r'(?:r\$\s*|\+\s*)?(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+[.,]\d{1,2}|\d+)(?:\s*reais?)?\b',
+      caseSensitive: false,
+    );
+    final matchValor = regexValor.firstMatch(texto);
+    if (matchValor != null) {
+      valorCentavos = _parseValorCentavos(matchValor.group(1)!);
+      if (valorCentavos != null && valorCentavos > 0) {
+        texto = texto.replaceRange(matchValor.start, matchValor.end, ' ');
+      }
+    }
+
+    // 6) Conta ou cartão mencionado no texto
+    String? origemChave;
+    final textoNormAtual = _normalizar(texto);
+    if (tipo == TipoLancamento.despesa) {
+      for (final c in cartoes) {
+        final nomeNorm = _normalizar(c.nome);
+        if (nomeNorm.length >= 2 && _contemPalavra(textoNormAtual, nomeNorm)) {
+          origemChave = 'cartao:${c.id}';
+          texto = _removerTrechoComPreposicao(texto, c.nome);
+          break;
+        }
+      }
+    }
+    if (origemChave == null) {
+      for (final c in contas) {
+        final nomeNorm = _normalizar(c.nome);
+        if (nomeNorm.length >= 2 && _contemPalavra(textoNormAtual, nomeNorm)) {
+          origemChave = 'conta:${c.id}';
+          texto = _removerTrechoComPreposicao(texto, c.nome);
+          break;
+        }
+      }
+    }
+
+    // 7) Limpa verbos iniciais e espaços extras da descrição
+    texto = texto
+        .replaceFirst(
+          RegExp(
+            r'^(paguei|gastei|comprei|recebi|lancar|lançar)\s+',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceFirst(
+          RegExp(r'^(de|do|da|no|na|em|com|por|para)\s+', caseSensitive: false),
+          '',
+        )
+        .replaceFirst(
+          RegExp(r'\s+(de|do|da|no|na|em|com|por|para)$', caseSensitive: false),
+          '',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    final descricao = texto.isEmpty
+        ? null
+        : '${texto[0].toUpperCase()}${texto.substring(1)}';
+
+    // 8) Categoria pelo nome cadastrado ou palavras-chave comuns
+    final tipoCat = tipo == TipoLancamento.receita
+        ? TipoCategoria.receita
+        : TipoCategoria.despesa;
+    final catsTipo = categorias.where((c) => c.tipo == tipoCat).toList();
+    final categoriaId = _inferirCategoriaId(normalizado, catsTipo);
+
+    return RascunhoLancamento(
+      tipo: tipo,
+      descricao: descricao,
+      valorCentavos: valorCentavos,
+      data: data,
+      categoriaId: categoriaId,
+      origemChave: origemChave,
+      parcelas: parcelas,
+      fixa: fixa,
+    );
+  }
+
+  // ---------- Sugestão silenciosa pelo histórico SQLite ----------
+
+  Future<SugestaoHistorico?> sugerirPorDescricao(
+    String descricao, {
+    required TipoLancamento tipo,
+    required List<Categoria> categorias,
+    required List<Conta> contas,
+    required List<Cartao> cartoes,
+  }) async {
+    final termo = descricao.trim().toLowerCase();
+    if (termo.length < 3) return null;
+
+    final linhas = await _repo.db.rawQuery(
+      '''
+      SELECT categoria_id, conta_id, cartao_id, COUNT(*) AS qtd, MAX(data) AS ultima
+      FROM lancamentos
+      WHERE tipo = ?
+        AND LOWER(descricao) LIKE ?
+        AND (categoria_id IS NOT NULL OR conta_id IS NOT NULL OR cartao_id IS NOT NULL)
+      GROUP BY categoria_id, conta_id, cartao_id
+      ORDER BY qtd DESC, ultima DESC
+      LIMIT 1
+      ''',
+      [tipo.valor, '%$termo%'],
+    );
+    if (linhas.isEmpty) return null;
+
+    final row = linhas.first;
+    final catId = row['categoria_id'] as int?;
+    final contaId = row['conta_id'] as int?;
+    final cartaoId = row['cartao_id'] as int?;
+
+    String? catNome;
+    if (catId != null) {
+      for (final c in categorias) {
+        if (c.id == catId) {
+          catNome = c.nome;
+          break;
+        }
+      }
+    }
+
+    String? origemChave;
+    String? origemNome;
+    if (tipo == TipoLancamento.despesa && cartaoId != null) {
+      for (final c in cartoes) {
+        if (c.id == cartaoId) {
+          origemChave = 'cartao:${c.id}';
+          origemNome = c.nome;
+          break;
+        }
+      }
+    } else if (contaId != null) {
+      for (final c in contas) {
+        if (c.id == contaId) {
+          origemChave = 'conta:${c.id}';
+          origemNome = c.nome;
+          break;
+        }
+      }
+    }
+
+    if (catNome == null && origemNome == null) return null;
+    return SugestaoHistorico(
+      categoriaId: catNome != null ? catId : null,
+      categoriaNome: catNome,
+      origemChave: origemChave,
+      origemNome: origemNome,
+    );
+  }
+
+  // ---------- Detector silencioso de duplicidade ----------
+
+  /// Carrega lançamentos próximos a [referencia] (±30 dias) para checagem
+  /// instantânea de duplicidade em memória ao tocar em Salvar.
+  Future<List<Lancamento>> listarRecentes(DateTime referencia) async {
+    final inicio = formatarDataIso(referencia.subtract(const Duration(days: 30)));
+    final fim = formatarDataIso(referencia.add(const Duration(days: 30)));
+    final linhas = await _repo.db.query(
+      'lancamentos',
+      where: 'data >= ? AND data <= ?',
+      whereArgs: [inicio, fim],
+    );
+    return linhas.map(Lancamento.deMapa).toList();
+  }
+
+  /// Verifica em memória se [candidato] coincide com algum item de [recentes]
+  /// (mesmo tipo, valor, descrição e data com até 1 dia de diferença).
+  static Lancamento? acharDuplicidadeEmLista(
+    List<Lancamento> recentes, {
+    required TipoLancamento tipo,
+    required String descricao,
+    required int valorCentavos,
+    required DateTime data,
+  }) {
+    final desc = descricao.trim().toLowerCase();
+    if (desc.isEmpty || valorCentavos <= 0) return null;
+    final ref = DateTime(data.year, data.month, data.day);
+    for (final l in recentes) {
+      if (l.tipo != tipo || l.valor != valorCentavos) continue;
+      if (l.descricao.trim().toLowerCase() != desc) continue;
+      final d = DateTime(l.data.year, l.data.month, l.data.day);
+      if (d.difference(ref).inDays.abs() <= 1) return l;
+    }
+    return null;
+  }
+
+  Future<Lancamento?> buscarPossivelDuplicidade({
+    required TipoLancamento tipo,
+    required String descricao,
+    required int valorCentavos,
+    required DateTime data,
+    int? ignorarId,
+  }) async {
+    final desc = descricao.trim().toLowerCase();
+    if (desc.isEmpty || valorCentavos <= 0) return null;
+
+    final inicio = formatarDataIso(data.subtract(const Duration(days: 1)));
+    final fim = formatarDataIso(data.add(const Duration(days: 1)));
+
+    final linhas = await _repo.db.query(
+      'lancamentos',
+      where:
+          'tipo = ? AND valor = ? AND LOWER(TRIM(descricao)) = ? AND data >= ? AND data <= ?${ignorarId != null ? ' AND id != ?' : ''}',
+      whereArgs: [
+        tipo.valor,
+        valorCentavos,
+        desc,
+        inicio,
+        fim,
+        ?ignorarId,
+      ],
+      limit: 1,
+    );
+    if (linhas.isEmpty) return null;
+    return Lancamento.deMapa(linhas.first);
+  }
+
+  // ---------- Pulso do mês amigável (estatística exata em centavos) ----------
+
+  Future<DicaMensal?> gerarPulsoMensal(DateTime hoje) async {
+    final (receitasAtual, despesasAtual) = await _repo.totaisMes(
+      hoje.year,
+      hoje.month,
+    );
+    if (receitasAtual == 0 && despesasAtual == 0) return null;
+
+    // 1) Verifica se alguma categoria está significativamente acima da média dos últimos 3 meses
+    final alertaCat = await _categoriaAcimaDaMedia(hoje);
+    if (alertaCat != null) return alertaCat;
+
+    // 2) Compara ritmo geral de despesas com a média dos últimos 3 meses anteriores
+    var somaDespesasAnteriores = 0;
+    var mesesComHistorico = 0;
+    for (var i = 1; i <= 3; i++) {
+      final ref = DateTime(hoje.year, hoje.month - i, 1);
+      final (_, desp) = await _repo.totaisMes(ref.year, ref.month);
+      if (desp > 0) {
+        somaDespesasAnteriores += desp;
+        mesesComHistorico++;
+      }
+    }
+
+    if (mesesComHistorico > 0 && despesasAtual > 0 && hoje.day >= 5) {
+      final mediaAnterior = somaDespesasAnteriores ~/ mesesComHistorico;
+      final totalDias = diasNoMes(hoje.year, hoje.month);
+      final esperadoAteHoje = (mediaAnterior * hoje.day) ~/ totalDias;
+
+      if (esperadoAteHoje > 0 && despesasAtual <= (esperadoAteHoje * 85) ~/ 100) {
+        return DicaMensal(
+          titulo: 'Ritmo tranquilo',
+          mensagem:
+              'Seus gastos até o dia ${hoje.day} estão abaixo da média dos últimos meses (${formatarMoeda(mediaAnterior)}/mês).',
+          tom: TomDica.positivo,
+        );
+      }
+    }
+
+    // 3) Se o saldo do mês está positivo, mostra margem diária até o fim do mês
+    final saldo = receitasAtual - despesasAtual;
+    if (receitasAtual > 0 && saldo > 0) {
+      final totalDias = diasNoMes(hoje.year, hoje.month);
+      final diasRestantes = (totalDias - hoje.day + 1).clamp(1, totalDias);
+      final porDia = saldo ~/ diasRestantes;
+      return DicaMensal(
+        titulo: 'Balanço positivo',
+        mensagem:
+            'Você ainda tem ${formatarMoeda(saldo)} livres neste mês — cerca de ${formatarMoeda(porDia)} por dia até o fim de ${nomeMes(hoje.month)}.',
+        tom: TomDica.neutro,
+      );
+    }
+
+    return null;
+  }
+
+  Future<DicaMensal?> _categoriaAcimaDaMedia(DateTime hoje) async {
+    final iniAtual = formatarDataIso(DateTime(hoje.year, hoje.month, 1));
+    final fimAtual = formatarDataIso(DateTime(hoje.year, hoje.month + 1, 1));
+    final iniHist = formatarDataIso(DateTime(hoje.year, hoje.month - 3, 1));
+
+    final atuais = await _repo.db.rawQuery(
+      '''
+      SELECT c.id, c.nome, SUM(l.valor) AS total
+      FROM lancamentos l
+      JOIN categorias c ON c.id = l.categoria_id
+      WHERE l.tipo = ?
+        AND COALESCE(l.fatura, l.data) >= ?
+        AND COALESCE(l.fatura, l.data) < ?
+      GROUP BY c.id, c.nome
+      ORDER BY total DESC
+      ''',
+      [TipoLancamento.despesa.valor, iniAtual, fimAtual],
+    );
+    if (atuais.isEmpty) return null;
+
+    final historico = await _repo.db.rawQuery(
+      '''
+      SELECT categoria_id,
+             SUM(valor) AS total,
+             COUNT(DISTINCT SUBSTR(COALESCE(fatura, data), 1, 7)) AS meses
+      FROM lancamentos
+      WHERE tipo = ?
+        AND categoria_id IS NOT NULL
+        AND COALESCE(fatura, data) >= ?
+        AND COALESCE(fatura, data) < ?
+      GROUP BY categoria_id
+      ''',
+      [TipoLancamento.despesa.valor, iniHist, iniAtual],
+    );
+    if (historico.isEmpty) return null;
+
+    final mediaPorCat = <int, int>{};
+    for (final h in historico) {
+      final id = h['categoria_id'] as int;
+      final total = (h['total'] as num).toInt();
+      final meses = (h['meses'] as num).toInt();
+      if (meses > 0) mediaPorCat[id] = total ~/ meses;
+    }
+
+    for (final a in atuais) {
+      final id = a['id'] as int;
+      final nome = a['nome'] as String;
+      final total = (a['total'] as num).toInt();
+      final media = mediaPorCat[id];
+      if (media == null || media <= 0) continue;
+
+      final diferenca = total - media;
+      if (diferenca >= 5000 && total >= (media * 125) ~/ 100) {
+        return DicaMensal(
+          titulo: 'Olho em $nome',
+          mensagem:
+              'Você já somou ${formatarMoeda(total)} em $nome neste mês — ${formatarMoeda(diferenca)} acima da sua média recente (${formatarMoeda(media)}).',
+          tom: TomDica.atencao,
+        );
+      }
+    }
+    return null;
+  }
+
+  // ---------- Helpers puros ----------
+
+  static int? _parseValorCentavos(String bruto) {
+    var limpo = bruto.trim();
+    if (limpo.isEmpty) return null;
+    if (limpo.contains(',')) {
+      limpo = limpo.replaceAll('.', '').replaceAll(',', '.');
+    } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(limpo)) {
+      limpo = limpo.replaceAll('.', '');
+    }
+    final valor = double.tryParse(limpo);
+    if (valor == null) return null;
+    return (valor * 100).round();
+  }
+
+  static int? _inferirCategoriaId(
+    String textoNormalizado,
+    List<Categoria> categorias,
+  ) {
+    // 1) Correspondência direta com o nome da categoria cadastrada
+    for (final c in categorias) {
+      final nome = _normalizar(c.nome);
+      if (nome.length >= 3 && _contemPalavra(textoNormalizado, nome)) {
+        return c.id;
+      }
+    }
+
+    // 2) Sinônimos comuns em pt-BR mapeados para nomes usuais de categorias
+    const sinonimos = <List<String>>[
+      [
+        'uber',
+        '99',
+        'taxi',
+        'gasolina',
+        'combustivel',
+        'etanol',
+        'estacionamento',
+        'pedagio',
+        'onibus',
+        'metro',
+        'transporte',
+        'carro',
+      ],
+      [
+        'mercado',
+        'supermercado',
+        'padaria',
+        'almoco',
+        'jantar',
+        'cafe',
+        'lanche',
+        'restaurante',
+        'ifood',
+        'pizza',
+        'acougue',
+        'alimentacao',
+        'comida',
+      ],
+      [
+        'farmacia',
+        'remedio',
+        'medico',
+        'consulta',
+        'dentista',
+        'exame',
+        'hospital',
+        'saude',
+      ],
+      [
+        'aluguel',
+        'condominio',
+        'energia',
+        'luz',
+        'agua',
+        'internet',
+        'iptu',
+        'moradia',
+        'casa',
+      ],
+      [
+        'cinema',
+        'netflix',
+        'spotify',
+        'show',
+        'viagem',
+        'bar',
+        'lazer',
+      ],
+      [
+        'salario',
+        'holerite',
+        'pagamento',
+        'freela',
+        'freelance',
+        'bonus',
+      ],
+    ];
+
+    for (final grupo in sinonimos) {
+      final bateuTexto = grupo.any((p) => _contemPalavra(textoNormalizado, p));
+      if (!bateuTexto) continue;
+      for (final c in categorias) {
+        final nomeCat = _normalizar(c.nome);
+        if (grupo.any((p) => nomeCat.contains(p))) return c.id;
+      }
+    }
+    return null;
+  }
+
+  static bool _contemPalavra(String texto, String termo) =>
+      RegExp('(^|\\s)${RegExp.escape(termo)}(\\s|\$)').hasMatch(texto);
+
+  static String _removerTrechoComPreposicao(String texto, String termo) {
+    final escaped = RegExp.escape(termo);
+    return texto.replaceAll(
+      RegExp(
+        '(?:\\b(?:no|na|pelo|pela|via|com)\\s+)?\\b$escaped\\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+  }
+
+  static String _normalizar(String s) {
+    const mapa = {
+      'á': 'a',
+      'à': 'a',
+      'â': 'a',
+      'ã': 'a',
+      'é': 'e',
+      'ê': 'e',
+      'í': 'i',
+      'ó': 'o',
+      'ô': 'o',
+      'õ': 'o',
+      'ú': 'u',
+      'ç': 'c',
+    };
+    final lower = s.toLowerCase();
+    final sb = StringBuffer();
+    for (var i = 0; i < lower.length; i++) {
+      final ch = lower[i];
+      sb.write(mapa[ch] ?? ch);
+    }
+    return sb.toString();
+  }
+}

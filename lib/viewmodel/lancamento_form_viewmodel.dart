@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../app.dart';
+import '../data/assistente_local.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../ui/util.dart';
@@ -36,16 +37,22 @@ class LancamentoFormViewModel extends BaseViewModel {
     this.existente,
     TipoLancamento? tipo,
     Repositorio? repo,
+    AssistenteLocal? assistente,
     VoidCallback? aoAlterarDados,
     DateTime Function()? agora,
   }) : _repo = repo ?? app.repo,
+       _assistente =
+           assistente ?? (repo != null ? AssistenteLocal(repo) : app.assistente),
        _aoAlterarDados = aoAlterarDados ?? app.notificar,
+       _agora = agora ?? DateTime.now,
        _tipo = existente?.tipo ?? tipo ?? TipoLancamento.despesa,
        _data = existente?.data ?? (agora ?? DateTime.now)();
 
   final Lancamento? existente;
   final Repositorio _repo;
+  final AssistenteLocal _assistente;
   final VoidCallback _aoAlterarDados;
+  final DateTime Function() _agora;
 
   TipoLancamento _tipo;
   DateTime _data;
@@ -56,7 +63,11 @@ class LancamentoFormViewModel extends BaseViewModel {
   int? _categoriaId;
 
   List<FonteLancamento> _fontes = const [];
+  List<Conta> _contas = const [];
+  List<Cartao> _cartoes = const [];
   List<Categoria> _categorias = const [];
+  List<Lancamento> _recentes = const [];
+  SugestaoHistorico? _sugestao;
   bool _pronto = false;
   bool _salvando = false;
 
@@ -70,6 +81,8 @@ class LancamentoFormViewModel extends BaseViewModel {
   int? get categoriaId => _categoriaId;
   bool get pronto => _pronto;
   bool get salvando => _salvando;
+  bool get assistenteAtivo => _assistente.ativo.value;
+  SugestaoHistorico? get sugestao => _sugestao;
 
   String get titulo => '${edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';
 
@@ -127,6 +140,8 @@ class LancamentoFormViewModel extends BaseViewModel {
     final cats = await _repo.listarTodasCategoriasAtivas();
     final e = existente;
 
+    _contas = contas;
+    _cartoes = cartoes;
     _fontes = [
       ...contas.map(FonteLancamento.conta),
       ...cartoes.map(FonteLancamento.cartao),
@@ -147,6 +162,9 @@ class LancamentoFormViewModel extends BaseViewModel {
           : (contaId != null ? 'conta:$contaId' : null);
     }
     _origem ??= fontesOrigem.isNotEmpty ? fontesOrigem.first.chave : null;
+    if (e == null && _assistente.ativo.value) {
+      _recentes = await _assistente.listarRecentes(_data);
+    }
 
     if (descartado) return;
     _pronto = true;
@@ -195,6 +213,94 @@ class LancamentoFormViewModel extends BaseViewModel {
     notificar();
   }
 
+  RascunhoLancamento aplicarTextoRapido(String texto) {
+    final rascunho = _assistente.interpretarTextoRapido(
+      texto,
+      tipoPadrao: _tipo,
+      hoje: _agora(),
+      categorias: _categorias,
+      contas: _contas,
+      cartoes: _cartoes,
+    );
+    if (!rascunho.temAlgoUtil) return rascunho;
+
+    if (rascunho.tipo != _tipo) {
+      definirTipo(rascunho.tipo);
+    }
+    if (rascunho.data != null) _data = rascunho.data!;
+    if (rascunho.origemChave != null &&
+        fontesOrigem.any((f) => f.chave == rascunho.origemChave)) {
+      _origem = rascunho.origemChave;
+    }
+    if (rascunho.categoriaId != null &&
+        categoriasDoTipo.any((c) => c.id == rascunho.categoriaId)) {
+      _categoriaId = rascunho.categoriaId;
+    }
+    if (rascunho.parcelas != null && rascunho.parcelas! >= 2) {
+      _fixa = false;
+      _parcelado = true;
+    } else if (rascunho.fixa) {
+      _fixa = true;
+      _parcelado = false;
+    }
+    _sugestao = null;
+    notificar();
+    return rascunho;
+  }
+
+  Future<void> atualizarSugestao(String descricao) async {
+    if (edicao || !_assistente.ativo.value) {
+      if (_sugestao != null) {
+        _sugestao = null;
+        notificar();
+      }
+      return;
+    }
+    final sug = await _assistente.sugerirPorDescricao(
+      descricao,
+      tipo: _tipo,
+      categorias: _categorias,
+      contas: _contas,
+      cartoes: _cartoes,
+    );
+    if (descartado) return;
+    final jaAplicada =
+        sug != null &&
+        (sug.categoriaId == null || sug.categoriaId == _categoriaId) &&
+        (sug.origemChave == null || sug.origemChave == _origem);
+    _sugestao = jaAplicada ? null : sug;
+    notificar();
+  }
+
+  void aplicarSugestao() {
+    final sug = _sugestao;
+    if (sug == null) return;
+    if (sug.categoriaId != null &&
+        categoriasDoTipo.any((c) => c.id == sug.categoriaId)) {
+      _categoriaId = sug.categoriaId;
+    }
+    if (sug.origemChave != null &&
+        fontesOrigem.any((f) => f.chave == sug.origemChave)) {
+      _origem = sug.origemChave;
+    }
+    _sugestao = null;
+    notificar();
+  }
+
+  Lancamento? buscarPossivelDuplicidade({
+    required String descricao,
+    required int valorCentavos,
+  }) {
+    if (edicao || !_assistente.ativo.value) return null;
+    return AssistenteLocal.acharDuplicidadeEmLista(
+      _recentes,
+      tipo: _tipo,
+      descricao: descricao,
+      valorCentavos: valorCentavos,
+      data: _data,
+    );
+  }
+
   Future<bool> precisaPerguntarEscopo() async {
     if (!edicao || existente?.id == null) return false;
     return _repo.temOcorrenciasPosteriores(existente!.id!);
@@ -233,6 +339,7 @@ class LancamentoFormViewModel extends BaseViewModel {
       _aoAlterarDados();
       if (criarOutra) {
         _confirmado = false;
+        _recentes = [..._recentes, l];
       }
     } finally {
       _salvando = false;

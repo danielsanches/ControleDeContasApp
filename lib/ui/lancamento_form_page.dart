@@ -24,10 +24,12 @@ class LancamentoFormPage extends StatefulWidget {
 
 class _LancamentoFormPageState extends State<LancamentoFormPage> {
   final _chave = GlobalKey<FormState>();
+  final _textoRapido = TextEditingController();
   final _descricao = TextEditingController();
   final _valor = TextEditingController(text: textoMoedaDe(0));
   final _observacao = TextEditingController();
   final _parcelas = TextEditingController();
+  var _mostrarTextoRapido = false;
 
   late final LancamentoFormViewModel _vm;
   late final bool _ownsVm;
@@ -50,12 +52,38 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
 
   @override
   void dispose() {
+    _textoRapido.dispose();
     _descricao.dispose();
     _valor.dispose();
     _observacao.dispose();
     _parcelas.dispose();
     if (_ownsVm) _vm.dispose();
     super.dispose();
+  }
+
+  void _aplicarTextoRapido() {
+    final texto = _textoRapido.text.trim();
+    if (texto.isEmpty) return;
+    final rascunho = _vm.aplicarTextoRapido(texto);
+    if (!rascunho.temAlgoUtil) {
+      mostrarMensagem(
+        context,
+        'Não consegui identificar campos. Tente ex.: "mercado 85,50 ontem".',
+      );
+      return;
+    }
+    if (rascunho.descricao != null) _descricao.text = rascunho.descricao!;
+    if (rascunho.valorCentavos != null && rascunho.valorCentavos! > 0) {
+      _valor.text = textoMoedaDe(rascunho.valorCentavos!);
+    }
+    if (rascunho.parcelas != null) {
+      _parcelas.text = '${rascunho.parcelas}';
+    }
+    _textoRapido.clear();
+    setState(() => _mostrarTextoRapido = false);
+    if (_descricao.text.trim().length >= 3) {
+      _vm.atualizarSugestao(_descricao.text);
+    }
   }
 
   Widget _itemCategoria(Categoria c, {required bool recuarSub}) => Row(
@@ -79,6 +107,23 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
 
   Future<void> _salvar({bool criarOutra = false}) async {
     if (!_chave.currentState!.validate()) return;
+
+    if (!_vm.edicao) {
+      final repetido = _vm.buscarPossivelDuplicidade(
+        descricao: _descricao.text,
+        valorCentavos: centavosDe(_valor.text),
+      );
+      if (repetido != null && mounted) {
+        final continuar = await confirmar(
+          context,
+          'Possível lançamento repetido',
+          'Já existe "${repetido.descricao}" de ${formatarMoeda(repetido.valor)} '
+              'em ${formatarData(repetido.data)}. Deseja salvar mesmo assim?',
+          acao: 'Salvar mesmo assim',
+        );
+        if (!continuar) return;
+      }
+    }
 
     var proximos = false;
     if (await _vm.precisaPerguntarEscopo()) {
@@ -119,7 +164,23 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
         final fontesOrigem = _vm.fontesOrigem;
         final categoriasDoTipo = _vm.categoriasDoTipo;
         return Scaffold(
-          appBar: AppBar(title: Text(_vm.titulo)),
+          appBar: AppBar(
+            title: Text(_vm.titulo),
+            actions: [
+              if (!_vm.edicao && _vm.assistenteAtivo)
+                IconButton(
+                  onPressed: () => setState(
+                    () => _mostrarTextoRapido = !_mostrarTextoRapido,
+                  ),
+                  tooltip: 'Preenchimento rápido',
+                  icon: Icon(
+                    _mostrarTextoRapido
+                        ? Icons.auto_awesome
+                        : Icons.auto_awesome_outlined,
+                  ),
+                ),
+            ],
+          ),
           body: !_vm.pronto
               ? const Center(child: CircularProgressIndicator())
               : Form(
@@ -127,6 +188,30 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      if (!_vm.edicao &&
+                          _vm.assistenteAtivo &&
+                          _mostrarTextoRapido) ...[
+                        TextField(
+                          controller: _textoRapido,
+                          autofocus: true,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _aplicarTextoRapido(),
+                          decoration: InputDecoration(
+                            labelText: 'Preenchimento rápido',
+                            hintText: 'Ex: mercado 85,50 no cartão ontem',
+                            prefixIcon: const Icon(
+                              Icons.auto_awesome_outlined,
+                              size: 20,
+                            ),
+                            suffixIcon: IconButton(
+                              onPressed: _aplicarTextoRapido,
+                              tooltip: 'Preencher campos',
+                              icon: const Icon(Icons.arrow_forward_rounded),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       if (!_vm.edicao)
                         SegmentedButton<TipoLancamento>(
                           segments: [
@@ -140,6 +225,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                       TextFormField(
                         controller: _descricao,
                         textCapitalization: TextCapitalization.sentences,
+                        onChanged: _vm.atualizarSugestao,
                         decoration: InputDecoration(
                           labelText: 'Descrição',
                           border: const OutlineInputBorder(),
@@ -151,6 +237,20 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                             ? 'Informe a descrição'
                             : null,
                       ),
+                      if (!_vm.edicao && _vm.sugestao != null) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: ActionChip(
+                            avatar: const Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text('Sugestão: ${_vm.sugestao!.rotulo}'),
+                            onPressed: _vm.aplicarSugestao,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _valor,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'data/assistente_local.dart';
 import 'data/backup.dart';
 import 'data/backup_automatico.dart';
 import 'data/destino_plataforma.dart';
@@ -12,13 +13,15 @@ import 'seguranca.dart';
 class App {
   App._(this.repo, this.relatorio, this.backup)
     : seguranca = Seguranca(repo),
-      automatico = BackupAutomatico(repo, backup, DestinoSaf());
+      automatico = BackupAutomatico(repo, backup, DestinoSaf()),
+      assistente = AssistenteLocal(repo);
 
   final Repositorio repo;
   final RelatorioServico relatorio;
   final BackupServico backup;
   final Seguranca seguranca;
   final BackupAutomatico automatico;
+  final AssistenteLocal assistente;
 
   /// Incrementado a cada alteração de dados; as telas escutam para recarregar.
   final ValueNotifier<int> mudancas = ValueNotifier(0);
@@ -32,6 +35,7 @@ class App {
     final db = await Banco.abrir();
     instancia = App._(Repositorio(db), RelatorioServico(db), BackupServico(db));
     await instancia.seguranca.carregar();
+    await instancia.assistente.carregar();
     final salvo = await instancia.repo.obterPreferencia(_chaveTema);
     instancia.tema.value = ThemeMode.values.firstWhere(
       (m) => m.name == salvo,
