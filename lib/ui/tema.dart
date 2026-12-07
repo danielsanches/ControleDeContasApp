@@ -127,6 +127,24 @@ class Tema {
           visualDensity: VisualDensity.comfortable,
         ),
       ),
+      chipTheme: ChipThemeData(
+        shape: forma14,
+        side: BorderSide(color: borda),
+        backgroundColor: esquema.surface,
+        selectedColor: esquema.primaryContainer,
+        checkmarkColor: esquema.onPrimaryContainer,
+        labelStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: esquema.onSurface,
+        ),
+        secondaryLabelStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: esquema.onPrimaryContainer,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         height: 68,
         elevation: 0,

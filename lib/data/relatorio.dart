@@ -37,9 +37,33 @@ class RelatorioServico {
 
   Future<Relatorio> obter(int ano, int mes, [RelFiltros? filtros]) async {
     filtros ??= RelFiltros();
-    final inicio = DateTime(ano, mes, 1);
-    final fim = DateTime(ano, mes + 1, 1);
-    final inicioHistorico = DateTime(ano, mes - 5, 1);
+    final temPeriodo = filtros.temPeriodo;
+    late final DateTime inicio;
+    late final DateTime fim;
+    if (temPeriodo) {
+      final a = DateTime(
+        filtros.dataInicio!.year,
+        filtros.dataInicio!.month,
+        filtros.dataInicio!.day,
+      );
+      final b = DateTime(
+        filtros.dataFim!.year,
+        filtros.dataFim!.month,
+        filtros.dataFim!.day,
+      );
+      inicio = a.isAfter(b) ? b : a;
+      final fimInclusivo = a.isAfter(b) ? a : b;
+      fim = DateTime(fimInclusivo.year, fimInclusivo.month, fimInclusivo.day + 1);
+    } else {
+      inicio = DateTime(ano, mes, 1);
+      fim = DateTime(ano, mes + 1, 1);
+    }
+    final fimInclusivo = fim.subtract(const Duration(days: 1));
+    final mesmoMes =
+        inicio.year == fimInclusivo.year && inicio.month == fimInclusivo.month;
+    final inicioHistorico = mesmoMes
+        ? DateTime(inicio.year, inicio.month - 5, 1)
+        : DateTime(inicio.year, inicio.month, 1);
 
     final cats = {
       for (final c in (await db.query('categorias')).map(Categoria.deMapa))
@@ -49,11 +73,11 @@ class RelatorioServico {
     final porCompra = filtros.baseCartao == BaseCartao.compra;
     final dataSql = porCompra ? 'data' : 'COALESCE(fatura, data)';
 
-    Future<List<_Linha>> carregar(DateTime de) async {
+    Future<List<_Linha>> carregar(DateTime de, DateTime ate) async {
       final r = await db.query(
         'lancamentos',
         where: '$dataSql >= ? AND $dataSql < ? AND categoria_id IS NOT NULL',
-        whereArgs: [formatarDataIso(de), formatarDataIso(fim)],
+        whereArgs: [formatarDataIso(de), formatarDataIso(ate)],
       );
       final linhas = <_Linha>[];
       for (final m in r) {
@@ -67,8 +91,10 @@ class RelatorioServico {
       return linhas;
     }
 
-    final doMes = await carregar(inicio);
-    final historico = await carregar(inicioHistorico);
+    final doMes = await carregar(inicio, fim);
+    final historico = mesmoMes
+        ? await carregar(inicioHistorico, fim)
+        : doMes;
 
     bool ehDespesa(_Linha x) =>
         x.l.tipo == TipoLancamento.despesa &&
@@ -214,13 +240,23 @@ class RelatorioServico {
   ) => RelEvolucao(
     _diario(doMes, inicio, fim),
     _semanal(doMes, inicio, fim),
-    _mensal(historico, inicio),
+    _mensal(historico, inicio, fim),
   );
 
   RelGrafico _diario(List<_Linha> linhas, DateTime inicio, DateTime fim) {
     final dias = fim.difference(inicio).inDays;
+    final fimInclusivo = fim.subtract(const Duration(days: 1));
+    final mesmoMes =
+        inicio.year == fimInclusivo.year && inicio.month == fimInclusivo.month;
     final labels = [
-      for (var i = 1; i <= dias; i++) i.toString().padLeft(2, '0'),
+      for (var i = 0; i < dias; i++)
+        () {
+          final d = DateTime(inicio.year, inicio.month, inicio.day + i);
+          final dd = d.day.toString().padLeft(2, '0');
+          if (mesmoMes) return dd;
+          final mm = d.month.toString().padLeft(2, '0');
+          return '$dd/$mm';
+        }(),
     ];
     return _porBuckets(linhas, labels, (x) {
       final i = DateTime(
@@ -259,11 +295,31 @@ class RelatorioServico {
     });
   }
 
-  RelGrafico _mensal(List<_Linha> linhas, DateTime ref) {
-    final meses = [
-      for (var i = 0; i < 6; i++) DateTime(ref.year, ref.month - 5 + i, 1),
-    ];
-    final labels = meses.map((m) => _mesesAbrev[m.month - 1]).toList();
+  RelGrafico _mensal(List<_Linha> linhas, DateTime inicio, DateTime fim) {
+    final fimInclusivo = fim.subtract(const Duration(days: 1));
+    final mesmoMes =
+        inicio.year == fimInclusivo.year && inicio.month == fimInclusivo.month;
+    final meses = <DateTime>[];
+    if (mesmoMes) {
+      for (var i = 0; i < 6; i++) {
+        meses.add(DateTime(inicio.year, inicio.month - 5 + i, 1));
+      }
+    } else {
+      var cursor = DateTime(inicio.year, inicio.month, 1);
+      final limite = DateTime(fimInclusivo.year, fimInclusivo.month, 1);
+      while (!cursor.isAfter(limite)) {
+        meses.add(cursor);
+        cursor = DateTime(cursor.year, cursor.month + 1, 1);
+      }
+    }
+    final cruzaAno = meses.isNotEmpty && meses.first.year != meses.last.year;
+    final labels = meses
+        .map(
+          (m) => cruzaAno
+              ? '${_mesesAbrev[m.month - 1]}/${m.year % 100}'
+              : _mesesAbrev[m.month - 1],
+        )
+        .toList();
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < meses.length; i++) {
         if (x.dia.year == meses[i].year &&

@@ -398,6 +398,8 @@ class RelFiltros {
     this.cartaoId,
     this.confirmado,
     this.baseCartao = BaseCartao.fatura,
+    this.dataInicio,
+    this.dataFim,
   });
   BaseCartao baseCartao;
   int? categoriaPaiId;
@@ -406,6 +408,10 @@ class RelFiltros {
 
   /// null = todos; true = pago; false = pendente.
   bool? confirmado;
+  DateTime? dataInicio;
+  DateTime? dataFim;
+
+  bool get temPeriodo => dataInicio != null && dataFim != null;
 }
 
 class Relatorio {

@@ -42,6 +42,7 @@ class RelatoriosViewModel extends BaseViewModel {
   List<Categoria> get pais => _pais;
 
   bool get temFiltro =>
+      filtros.temPeriodo ||
       filtros.categoriaPaiId != null ||
       filtros.subCategoriaId != null ||
       filtros.cartaoId != null ||
@@ -95,6 +96,14 @@ class RelatoriosViewModel extends BaseViewModel {
   Future<void> trocarMes(int ano, int mes) {
     _ano = ano;
     _mes = mes;
+    filtros.dataInicio = null;
+    filtros.dataFim = null;
+    return carregar();
+  }
+
+  Future<void> limparPeriodo() {
+    filtros.dataInicio = null;
+    filtros.dataFim = null;
     return carregar();
   }
 

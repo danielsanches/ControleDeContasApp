@@ -100,11 +100,19 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
               : ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
-                    SeletorMes(
-                      ano: _vm.ano,
-                      mes: _vm.mes,
-                      aoMudar: _vm.trocarMes,
-                    ),
+                    if (_vm.filtros.temPeriodo)
+                      _FaixaPeriodo(
+                        inicio: _vm.filtros.dataInicio!,
+                        fim: _vm.filtros.dataFim!,
+                        aoEditar: _abrirFiltros,
+                        aoLimpar: _vm.limparPeriodo,
+                      )
+                    else
+                      SeletorMes(
+                        ano: _vm.ano,
+                        mes: _vm.mes,
+                        aoMudar: _vm.trocarMes,
+                      ),
                     InkWell(
                       onTap: _escolherBase,
                       borderRadius: BorderRadius.circular(10),
@@ -176,7 +184,8 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
                         ),
                       ),
                     ),
-                    if (app.assistente.ativo.value) ...[
+                    if (app.assistente.ativo.value &&
+                        !_vm.filtros.temPeriodo) ...[
                       const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerLeft,
@@ -554,23 +563,174 @@ class _FiltrosSheet extends StatefulWidget {
 class _FiltrosSheetState extends State<_FiltrosSheet> {
   RelFiltros get f => widget.filtros;
 
+  DateTime get _hoje {
+    final agora = DateTime.now();
+    return DateTime(agora.year, agora.month, agora.day);
+  }
+
+  bool _mesmoDia(DateTime? a, DateTime b) =>
+      a != null && a.year == b.year && a.month == b.month && a.day == b.day;
+
+  bool _ehAtalho(DateTime inicio, DateTime fim) =>
+      _mesmoDia(f.dataInicio, inicio) && _mesmoDia(f.dataFim, fim);
+
+  void _aplicarAtalho(DateTime inicio, DateTime fim) {
+    setState(() {
+      f.dataInicio = inicio;
+      f.dataFim = fim;
+    });
+  }
+
+  Future<void> _escolherData({required bool inicio}) async {
+    final atual = inicio ? (f.dataInicio ?? _hoje) : (f.dataFim ?? _hoje);
+    final escolhida = await showDatePicker(
+      context: context,
+      initialDate: atual,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (escolhida == null) return;
+    setState(() {
+      if (inicio) {
+        f.dataInicio = escolhida;
+        if (f.dataFim == null || f.dataFim!.isBefore(escolhida)) {
+          f.dataFim = escolhida.isBefore(_hoje) ? _hoje : escolhida;
+        }
+      } else {
+        f.dataFim = escolhida;
+        if (f.dataInicio == null || f.dataInicio!.isAfter(escolhida)) {
+          f.dataInicio = escolhida;
+        }
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final pai = widget.categorias
         .where((c) => c.id == f.categoriaPaiId)
         .firstOrNull;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.of(context).viewInsets.bottom,
+    final hoje = _hoje;
+    final atalhos = [
+      (
+        '30 dias',
+        DateTime(hoje.year, hoje.month, hoje.day - 29),
+        hoje,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Filtros', style: Theme.of(context).textTheme.titleMedium),
+      (
+        '3 meses',
+        DateTime(hoje.year, hoje.month - 2, 1),
+        hoje,
+      ),
+      (
+        '6 meses',
+        DateTime(hoje.year, hoje.month - 5, 1),
+        hoje,
+      ),
+      (
+        'Ano ${hoje.year}',
+        DateTime(hoje.year, 1, 1),
+        DateTime(hoje.year, 12, 31),
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          16 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Text(
+                'Filtros',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Text(
+                  'Período',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                const Spacer(),
+                if (f.temPeriodo)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => setState(() {
+                      f.dataInicio = null;
+                      f.dataFim = null;
+                    }),
+                    child: const Text('Usar mês'),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final (rotulo, ini, fim) in atalhos)
+                ChoiceChip(
+                  label: Text(rotulo),
+                  selected: _ehAtalho(ini, fim),
+                  onSelected: (_) => _aplicarAtalho(ini, fim),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _escolherData(inicio: true),
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'De',
+                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                    ),
+                    child: Text(
+                      f.dataInicio == null
+                          ? 'Início'
+                          : formatarData(f.dataInicio!),
+                      style: f.dataInicio == null
+                          ? TextStyle(color: context.corSuave)
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _escolherData(inicio: false),
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Até',
+                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                    ),
+                    child: Text(
+                      f.dataFim == null ? 'Fim' : formatarData(f.dataFim!),
+                      style: f.dataFim == null
+                          ? TextStyle(color: context.corSuave)
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           DropdownButtonFormField<int?>(
             initialValue: f.categoriaPaiId,
@@ -635,12 +795,14 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
             ],
             onChanged: (v) => setState(() => f.confirmado = v),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton(
                   onPressed: () {
+                    f.dataInicio = null;
+                    f.dataFim = null;
                     f.categoriaPaiId = null;
                     f.subCategoriaId = null;
                     f.cartaoId = null;
@@ -660,6 +822,73 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
             ],
           ),
         ],
+      ),
+      ),
+    );
+  }
+}
+
+class _FaixaPeriodo extends StatelessWidget {
+  const _FaixaPeriodo({
+    required this.inicio,
+    required this.fim,
+    required this.aoEditar,
+    required this.aoLimpar,
+  });
+
+  final DateTime inicio;
+  final DateTime fim;
+  final VoidCallback aoEditar;
+  final VoidCallback aoLimpar;
+
+  @override
+  Widget build(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: esquema.primaryContainer.withValues(alpha: 0.55),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: esquema.primary.withValues(alpha: 0.25)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: aoEditar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.date_range_rounded,
+                  size: 18,
+                  color: esquema.onPrimaryContainer,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${formatarData(inicio)} a ${formatarData(fim)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: esquema.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: aoLimpar,
+                  tooltip: 'Voltar para visão mensal',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: esquema.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
