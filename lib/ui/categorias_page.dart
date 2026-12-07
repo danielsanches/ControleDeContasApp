@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../app.dart';
+import '../data/assistente_local.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../viewmodel/categorias_viewmodel.dart';
 import 'componentes.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class CategoriasPage extends StatefulWidget {
@@ -148,13 +151,45 @@ class _CategoriasPageState extends State<CategoriasPage> {
         ],
       );
 
+  Future<void> _abrirAjudaCategorias() async {
+    final todas = <Categoria>[
+      for (final p in _vm.pais) ...[p, ...p.subcategorias],
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _AjudaCategoriasSheet(
+        tipo: _vm.tipo,
+        futuro: app.assistente.analisarCategorias(todas, tipo: _vm.tipo),
+        aoAdicionar: (s) => _vm.salvar(
+          Categoria(
+            nome: s.nome,
+            tipo: s.tipo,
+            icone: s.icone,
+            cor: s.cor,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _vm,
       builder: (context, _) {
         return Scaffold(
-          appBar: AppBar(title: const Text('Categorias')),
+          appBar: AppBar(
+            title: const Text('Categorias'),
+            actions: [
+              if (app.assistente.ativo.value)
+                IconButton(
+                  onPressed: _abrirAjudaCategorias,
+                  tooltip: 'Dicas e sugestões de categorias',
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                ),
+            ],
+          ),
           floatingActionButton: FloatingActionButton(
             onPressed: () => _editar(),
             child: const Icon(Icons.add),
@@ -221,6 +256,142 @@ class _CategoriasPageState extends State<CategoriasPage> {
           ),
         );
       },
+    );
+  }
+}
+
+
+class _AjudaCategoriasSheet extends StatefulWidget {
+  const _AjudaCategoriasSheet({
+    required this.tipo,
+    required this.futuro,
+    required this.aoAdicionar,
+  });
+
+  final TipoCategoria tipo;
+  final Future<AnaliseCategorias> futuro;
+  final Future<void> Function(SugestaoCategoria) aoAdicionar;
+
+  @override
+  State<_AjudaCategoriasSheet> createState() => _AjudaCategoriasSheetState();
+}
+
+class _AjudaCategoriasSheetState extends State<_AjudaCategoriasSheet> {
+  final Set<String> _adicionadas = {};
+
+  Future<void> _criar(SugestaoCategoria s) async {
+    await widget.aoAdicionar(s);
+    if (!mounted) return;
+    setState(() => _adicionadas.add(s.nome));
+    mostrarMensagem(context, 'Categoria "${s.nome}" adicionada.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: FutureBuilder<AnaliseCategorias>(
+          future: widget.futuro,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Analisando suas categorias...'),
+                  ],
+                ),
+              );
+            }
+            final res = snap.data;
+            if (res == null) {
+              return const Text('Não foi possível analisar as categorias.');
+            }
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Categorias de ${widget.tipo.nome.toLowerCase()}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    res.usouIaLocal
+                        ? 'Gerado 100% offline pela IA local'
+                        : 'Dica rápida local (100% offline)',
+                    style: TextStyle(fontSize: 12, color: context.corSuave),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    res.explicacao,
+                    style: const TextStyle(fontSize: 14, height: 1.45),
+                  ),
+                  if (res.sugestoes.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    for (final s in res.sugestoes) ...[
+                      Card(
+                        child: ListTile(
+                          leading: IconeCategoria(
+                            icone: s.icone,
+                            cor: s.cor,
+                            tamanho: 36,
+                          ),
+                          title: Text(
+                            s.nome,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            s.motivo,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: _adicionadas.contains(s.nome)
+                              ? Icon(
+                                  Icons.check_circle_rounded,
+                                  color: context.corReceita,
+                                )
+                              : FilledButton.tonal(
+                                  onPressed: () => _criar(s),
+                                  child: const Text('Adicionar'),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ],
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Fechar'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

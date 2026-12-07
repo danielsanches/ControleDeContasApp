@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app.dart';
+import '../data/assistente_local.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../viewmodel/cartoes_viewmodel.dart';
 import 'componentes.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class CartoesPage extends StatefulWidget {
@@ -91,6 +94,7 @@ class _CartoesPageState extends State<CartoesPage> {
                         decoration: const InputDecoration(
                           labelText: 'Fecha dia',
                         ),
+                        onChanged: (_) => setLocal(() {}),
                         validator: (v) => exigirPar(v, vence),
                       ),
                     ),
@@ -105,18 +109,27 @@ class _CartoesPageState extends State<CartoesPage> {
                         decoration: const InputDecoration(
                           labelText: 'Vence dia',
                         ),
+                        onChanged: (_) => setLocal(() {}),
                         validator: (v) => exigirPar(v, fecha),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Align(
+                Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Opcional. Com os dois dias, o gasto conta no mês da fatura. '
-                    'Vale para novas compras.',
-                    style: TextStyle(fontSize: 12),
+                    AssistenteLocal.previaVencimentoCartao(
+                          diaFechamento: int.tryParse(fecha.text.trim()),
+                          diaVencimento: int.tryParse(vence.text.trim()),
+                          hoje: DateTime.now(),
+                        ) ??
+                        'Opcional. Com os dois dias, o gasto conta no mês da fatura. '
+                            'Vale para novas compras.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(c).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -171,13 +184,36 @@ class _CartoesPageState extends State<CartoesPage> {
     }
   }
 
+  Future<void> _abrirAjudaVencimento() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _AjudaCartoesSheet(
+        futuro: app.assistente.explicarCartoes(
+          _vm.cartoes,
+          hoje: DateTime.now(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _vm,
       builder: (context, _) {
         return Scaffold(
-          appBar: AppBar(title: const Text('Cartões de crédito')),
+          appBar: AppBar(
+            title: const Text('Cartões de crédito'),
+            actions: [
+              if (app.assistente.ativo.value)
+                IconButton(
+                  onPressed: _abrirAjudaVencimento,
+                  tooltip: 'Entender fechamento e vencimento',
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                ),
+            ],
+          ),
           floatingActionButton: FloatingActionButton(
             onPressed: () => _editar(),
             child: const Icon(Icons.add),
@@ -226,6 +262,84 @@ class _CartoesPageState extends State<CartoesPage> {
           ),
         );
       },
+    );
+  }
+}
+
+
+class _AjudaCartoesSheet extends StatelessWidget {
+  const _AjudaCartoesSheet({required this.futuro});
+  final Future<ExplicacaoMensal> futuro;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: FutureBuilder<ExplicacaoMensal>(
+          future: futuro,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('Preparando explicação dos seus cartões...'),
+                  ],
+                ),
+              );
+            }
+            final res = snap.data;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Fechamento e vencimento',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  res?.usouIaLocal == true
+                      ? 'Gerado 100% offline pela IA local'
+                      : 'Explicação rápida local (100% offline)',
+                  style: TextStyle(fontSize: 12, color: context.corSuave),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  res?.texto ?? 'Não foi possível gerar a explicação agora.',
+                  style: const TextStyle(fontSize: 14, height: 1.45),
+                ),
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Entendi'),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }

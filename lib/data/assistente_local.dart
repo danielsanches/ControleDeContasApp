@@ -81,6 +81,36 @@ class ExplicacaoMensal {
   final bool usouIaLocal;
 }
 
+/// Sugestão de categoria nova pronta para ser criada em 1 toque.
+class SugestaoCategoria {
+  const SugestaoCategoria({
+    required this.nome,
+    required this.tipo,
+    required this.icone,
+    required this.cor,
+    required this.motivo,
+  });
+
+  final String nome;
+  final TipoCategoria tipo;
+  final String icone;
+  final String cor;
+  final String motivo;
+}
+
+/// Resultado da análise de categorias (explicação + sugestões faltantes).
+class AnaliseCategorias {
+  const AnaliseCategorias({
+    required this.explicacao,
+    required this.sugestoes,
+    required this.usouIaLocal,
+  });
+
+  final String explicacao;
+  final List<SugestaoCategoria> sugestoes;
+  final bool usouIaLocal;
+}
+
 /// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
 /// Também coordena o modelo SLM local opcional (Camada 2) respeitando a RAM.
 class AssistenteLocal {
@@ -296,6 +326,258 @@ class AssistenteLocal {
       }
     }
     return ExplicacaoMensal(texto: linhas.join('\n\n'), usouIaLocal: false);
+  }
+
+  /// Calcula uma prévia instantânea de quando uma compra feita em [hoje] entra
+  /// na fatura e qual é o melhor dia de compra para um cartão.
+  static String? previaVencimentoCartao({
+    required int? diaFechamento,
+    required int? diaVencimento,
+    required DateTime hoje,
+  }) {
+    if (diaFechamento == null || diaVencimento == null) return null;
+    if (diaFechamento < 1 ||
+        diaFechamento > 31 ||
+        diaVencimento < 1 ||
+        diaVencimento > 31) {
+      return null;
+    }
+    final temp = Cartao(
+      nome: '',
+      diaFechamento: diaFechamento,
+      diaVencimento: diaVencimento,
+    );
+    final venc = faturaDe(temp, hoje);
+    if (venc == null) return null;
+    final melhorDia = diaFechamento >= 31 ? 1 : diaFechamento + 1;
+    final diaMes =
+        '${venc.day.toString().padLeft(2, '0')}/${venc.month.toString().padLeft(2, '0')}';
+    return 'Comprando hoje, entra na fatura de ${nomeMes(venc.month)} (vence $diaMes). '
+        'Melhor dia para comprar: dia $melhorDia.';
+  }
+
+  /// Explica fechamento, vencimento e melhor dia de compra usando os cartões reais.
+  Future<ExplicacaoMensal> explicarCartoes(
+    List<Cartao> cartoes, {
+    required DateTime hoje,
+  }) async {
+    final ativos = cartoes.where((c) => !c.arquivado).toList();
+    final configurados = ativos.where((c) => c.temFatura).toList();
+    final semCiclo = ativos.where((c) => !c.temFatura).toList();
+
+    final resumoCartoes = configurados
+        .take(3)
+        .map((c) {
+          final venc = faturaDe(c, hoje);
+          final melhorDia = c.diaFechamento! >= 31 ? 1 : c.diaFechamento! + 1;
+          final vencStr = venc == null
+              ? ''
+              : '${venc.day.toString().padLeft(2, '0')}/${venc.month.toString().padLeft(2, '0')}';
+          return '${c.nome}: fecha dia ${c.diaFechamento}, vence dia ${c.diaVencimento} '
+              '(compra hoje -> vence $vencStr; melhor dia: $melhorDia)';
+        })
+        .join('; ');
+
+    if (iaAvancadaPronta) {
+      final resposta = await _motor.gerarTexto(
+        sistema:
+            'Você é um assistente financeiro amigável em português do Brasil. '
+            'Explique em no máximo 3 tópicos curtos (usando "• ") como funciona '
+            'o dia de fechamento e o dia de vencimento do cartão de crédito no app, '
+            'usando EXATAMENTE os dados fornecidos sem inventar datas ou valores.',
+        prompt:
+            'Cartões configurados: ${resumoCartoes.isEmpty ? 'nenhum' : resumoCartoes}\n'
+            'Cartões sem fechamento/vencimento: ${semCiclo.map((c) => c.nome).join(', ')}\n'
+            'Explicação em 3 tópicos curtos:',
+        maxTokens: 210,
+      );
+      if (resposta != null && resposta.length >= 20) {
+        return ExplicacaoMensal(texto: resposta, usouIaLocal: true);
+      }
+    }
+
+    final linhas = <String>[
+      '• Dia de fechamento é o corte da fatura: compras até esse dia entram na fatura atual; '
+          'a partir do dia seguinte, só entram na próxima (melhor dia de compra).',
+      '• Dia de vencimento é quando você paga a fatura — no app, seus gastos de cartão '
+          'contam no mês desse vencimento para bater com a fatura do banco.',
+    ];
+
+    if (configurados.isNotEmpty) {
+      final ex = configurados.first;
+      final previa = previaVencimentoCartao(
+        diaFechamento: ex.diaFechamento,
+        diaVencimento: ex.diaVencimento,
+        hoje: hoje,
+      );
+      if (previa != null) {
+        linhas.add('• Exemplo no seu ${ex.nome}: $previa');
+      }
+    } else if (semCiclo.isNotEmpty) {
+      linhas.add(
+        '• Dica: toque em ${semCiclo.first.nome} e preencha "Fecha dia" e "Vence dia" '
+        'para que novas compras caiam automaticamente no mês certo da fatura.',
+      );
+    } else {
+      linhas.add(
+        '• Quando cadastrar seu primeiro cartão, informe fechamento e vencimento '
+        'para acompanhar cada fatura no mês exato.',
+      );
+    }
+
+    return ExplicacaoMensal(texto: linhas.join('\n\n'), usouIaLocal: false);
+  }
+
+  /// Explica como organizar categorias/subcategorias e sugere categorias úteis que faltam.
+  Future<AnaliseCategorias> analisarCategorias(
+    List<Categoria> existentes, {
+    required TipoCategoria tipo,
+  }) async {
+    final doTipo = existentes.where((c) => c.tipo == tipo && !c.arquivada).toList();
+    final nomesNorm = doTipo.map((c) => _normalizar(c.nome)).toSet();
+
+    const catalogoDespesas = [
+      SugestaoCategoria(
+        nome: 'Assinaturas',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-phone',
+        cor: '#a689ce',
+        motivo: 'Facilita enxergar streamings e apps recorrentes',
+      ),
+      SugestaoCategoria(
+        nome: 'Saúde',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-heart-pulse',
+        cor: '#ee7674',
+        motivo: 'Separa farmácia, consultas e exames do dia a dia',
+      ),
+      SugestaoCategoria(
+        nome: 'Educação',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-mortarboard',
+        cor: '#6baed6',
+        motivo: 'Agrupa cursos, livros e mensalidades',
+      ),
+      SugestaoCategoria(
+        nome: 'Lazer',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-balloon',
+        cor: '#f082ac',
+        motivo: 'Ajuda a equilibrar passeios e entretenimento',
+      ),
+      SugestaoCategoria(
+        nome: 'Pets',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-paw',
+        cor: '#f09a6e',
+        motivo: 'Controla ração e veterinário separados da casa',
+      ),
+      SugestaoCategoria(
+        nome: 'Presentes',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-gift',
+        cor: '#e3a03b',
+        motivo: 'Evita distorcer gastos normais em datas especiais',
+      ),
+      SugestaoCategoria(
+        nome: 'Cuidados pessoais',
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-scissors',
+        cor: '#63b7af',
+        motivo: 'Organiza salão, barbearia e higiene',
+      ),
+    ];
+
+    const catalogoReceitas = [
+      SugestaoCategoria(
+        nome: 'Freelance',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-briefcase',
+        cor: '#6baed6',
+        motivo: 'Separa renda extra do salário fixo',
+      ),
+      SugestaoCategoria(
+        nome: 'Rendimentos',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-graph-up-arrow',
+        cor: '#58a876',
+        motivo: 'Acompanha juros, dividendos e poupança',
+      ),
+      SugestaoCategoria(
+        nome: 'Reembolso',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-cash-coin',
+        cor: '#63b7af',
+        motivo: 'Diferencia valores devolvidos de renda nova',
+      ),
+      SugestaoCategoria(
+        nome: 'Vendas',
+        tipo: TipoCategoria.receita,
+        icone: 'bi-shop',
+        cor: '#e3a03b',
+        motivo: 'Registra itens vendidos ou desapegos',
+      ),
+    ];
+
+    final catalogo = tipo == TipoCategoria.despesa
+        ? catalogoDespesas
+        : catalogoReceitas;
+    final sugestoes = catalogo
+        .where((s) => !nomesNorm.any((n) => n.contains(_normalizar(s.nome))))
+        .take(4)
+        .toList();
+
+    final qtdPais = doTipo.where((c) => c.paiId == null).length;
+    final qtdSubs = doTipo.where((c) => c.paiId != null).length;
+
+    if (iaAvancadaPronta) {
+      final nomesLista = doTipo.map((c) => c.nome).take(15).join(', ');
+      final resposta = await _motor.gerarTexto(
+        sistema:
+            'Você é um assistente financeiro amigável em português do Brasil. '
+            'Explique em 2 tópicos curtos (usando "• ") como manter categorias simples e úteis, '
+            'comentando a lista atual do usuário de forma gentil e prática.',
+        prompt:
+            'Tipo: ${tipo.nome}\n'
+            'Categorias principais: $qtdPais, subcategorias: $qtdSubs\n'
+            'Lista atual: ${nomesLista.isEmpty ? 'vazia' : nomesLista}\n'
+            'Dica em 2 tópicos curtos:',
+        maxTokens: 160,
+      );
+      if (resposta != null && resposta.length >= 20) {
+        return AnaliseCategorias(
+          explicacao: resposta,
+          sugestoes: sugestoes,
+          usouIaLocal: true,
+        );
+      }
+    }
+
+    final linhas = <String>[
+      '• Use categorias principais para grandes grupos (ex.: Moradia, Alimentação) '
+          'e subcategorias quando quiser detalhar sem poluir os gráficos.',
+    ];
+    if (qtdPais > 10 && qtdSubs == 0) {
+      linhas.add(
+        '• Você já tem $qtdPais categorias principais de ${tipo.nome.toLowerCase()}. '
+        'Se alguma parecer muito específica, vale agrupá-la como subcategoria.',
+      );
+    } else if (sugestoes.isNotEmpty) {
+      linhas.add(
+        '• Sua lista está enxuta ($qtdPais principais). Abaixo estão algumas sugestões '
+        'opcionais que você pode adicionar com um toque:',
+      );
+    } else {
+      linhas.add(
+        '• Sua organização de ${tipo.nome.toLowerCase()} está bem completa e equilibrada!',
+      );
+    }
+
+    return AnaliseCategorias(
+      explicacao: linhas.join('\n\n'),
+      sugestoes: sugestoes,
+      usouIaLocal: false,
+    );
   }
 
   static Map<String, dynamic>? _extrairJson(String texto) {

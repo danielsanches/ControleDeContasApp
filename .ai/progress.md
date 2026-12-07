@@ -145,3 +145,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `AssistenteLocal`: adicionados `explicarMes` (botão "Explicar meu mês" em `lib/ui/relatorios_page.dart`, com fallback determinístico exato em centavos) e `interpretarTextoInteligente` (refinamento JSON opcional no preenchimento rápido).
 - `lib/ui/mais_page.dart`: painel de gerenciamento do modelo offline (baixar, barra de progresso, cancelar, apagar) exibido apenas em aparelhos elegíveis (>= 4 GB RAM) quando o switch está ativo.
 - Validado: `flutter analyze` limpo, `flutter test` com 82/82 testes passando, APK gerado em `build/app/outputs/flutter-apk/app-release.apk` (247,5 MB fat APK; usar `--split-per-abi` ou `.aab` reduz por ABI). Pendente: testar download e inferência real em aparelho Android físico; não commitado.
+
+## 2026-12-07 — Auxílio do assistente em Cartões e Categorias
+- `AssistenteLocal`: adicionados `previaVencimentoCartao`, `explicarCartoes` (explica fechamento/vencimento/melhor dia de compra com exemplo real dos cartões cadastrados) e `analisarCategorias` (explica organização de categorias/subcategorias e sugere até 4 categorias ausentes com ícone e cor pastel). Ambos usam o motor SLM local quando ativo e baixado, com fallback determinístico offline.
+- `lib/ui/cartoes_page.dart`: botão `✨` na `AppBar` abre explicação de fechamento/vencimento em `BottomSheet`, e o diálogo Novo/Editar cartão exibe prévia instantânea ao preencher "Fecha dia" e "Vence dia".
+- `lib/ui/categorias_page.dart`: botão `✨` na `AppBar` abre análise e sugestões com criação em 1 toque (`Adicionar`).
+- Validado: `flutter analyze` limpo e `flutter test` com 84/84 testes passando (2 novos em `test/assistente_local_test.dart`). Pendente: regerar APK se o usuário quiser incluir estas telas no pacote de teste; não commitado.

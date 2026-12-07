@@ -406,5 +406,54 @@ void main() {
       expect(rascunho.categoriaId, 77);
       expect(motor.chamadasGerar, 1);
     });
+
+    test('explicarCartoes calcula previa de vencimento e melhor dia de compra', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final assistente = AssistenteLocal(repo);
+      final previa = AssistenteLocal.previaVencimentoCartao(
+        diaFechamento: 15,
+        diaVencimento: 25,
+        hoje: DateTime(2026, 12, 7),
+      );
+      expect(previa, contains('Dezembro'));
+      expect(previa, contains('25/12'));
+      expect(previa, contains('dia 16'));
+
+      final exp = await assistente.explicarCartoes(
+        [Cartao(id: 1, nome: 'Nubank', diaFechamento: 15, diaVencimento: 25)],
+        hoje: DateTime(2026, 12, 7),
+      );
+      expect(exp.usouIaLocal, isFalse);
+      expect(exp.texto, contains('Nubank'));
+      expect(exp.texto, contains('dia 16'));
+    });
+
+    test('analisarCategorias sugere apenas categorias que ainda nao existem', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final assistente = AssistenteLocal(repo);
+      final analise = await assistente.analisarCategorias(
+        [
+          Categoria(
+            id: 1,
+            nome: 'Saúde',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-heart-pulse',
+            cor: '#ee7674',
+          ),
+        ],
+        tipo: TipoCategoria.despesa,
+      );
+
+      expect(analise.sugestoes, isNotEmpty);
+      expect(
+        analise.sugestoes.any((s) => s.nome.toLowerCase() == 'saúde'),
+        isFalse,
+      );
+      expect(analise.explicacao, contains('categorias principais'));
+    });
   });
 }
