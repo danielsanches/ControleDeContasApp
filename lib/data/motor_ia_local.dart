@@ -13,8 +13,17 @@ class InfoModeloLocal {
   static const nome = 'Qwen 2.5 0.5B (Compacto)';
   static const tamanhoRotulo = '~490 MB';
   static const arquivo = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+
+  /// Commit fixo do repositório no Hugging Face: `main` pode mudar de
+  /// conteúdo, então o download aponta sempre para esta revisão.
+  static const revisao = '9217f5db79a29953eb74d5343926648285ec7e67';
   static const url =
-      'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/$arquivo';
+      'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/$revisao/$arquivo';
+
+  /// Tamanho e SHA-256 do arquivo nessa revisão (metadados LFS do Hugging Face).
+  static const tamanhoBytes = 491400032;
+  static const sha256 =
+      '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db';
 }
 
 /// Interface do motor de IA local (implementação real no Android e stub na Web).

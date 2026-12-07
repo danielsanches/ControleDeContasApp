@@ -602,4 +602,232 @@ CARTAO DE DEBITO A VISTA
       expect(res.rascunho.categoriaId, 8);
     });
   });
+
+  group('Revisao da IA: falsos positivos, numeros inventados e JSON', () {
+    const capacidade6Gb = CapacidadeDispositivo(
+      totalRamBytes: 6000000000,
+      availRamBytes: 3000000000,
+      freeStorageBytes: 5000000000,
+      isLowRamDevice: false,
+      is64Bit: true,
+      android: true,
+    );
+
+    Future<ResultadoComprovante> lerCupom(String texto) async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final assistente = AssistenteLocal(
+        repo,
+        leitorComprovante: _LeitorFalso(),
+      );
+      return assistente.interpretarTextoComprovante(
+        texto,
+        hoje: DateTime(2026, 12, 7),
+        categorias: const [],
+        contas: [Conta(id: 1, nome: 'Conta Corrente')],
+        cartoes: [Cartao(id: 9, nome: 'Nubank')],
+      );
+    }
+
+    Future<AssistenteLocal> assistenteComIa(String resposta) async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(capacidade6Gb),
+        motor: _MotorIaFalso(resposta: resposta),
+      );
+      await assistente.carregar();
+      await assistente.definirModeloLocalAtivo(true);
+      return assistente;
+    }
+
+    test(
+      'data, numero de item e quantidade x preco nao viram parcelamento',
+      () async {
+        final comData = await lerCupom(
+          'SUPERMERCADO BOM PRECO\nNFC-E EMITIDA EM 06/12/2026 10:00\n'
+          'VALOR A PAGAR R\$ 50,00\nCARTAO DE DEBITO\n',
+        );
+        expect(comData.modalidade, ModalidadePagamentoCupom.aVista);
+        expect(comData.rascunho.parcelas, isNull);
+        expect(comData.rascunho.origemChave, 'conta:1');
+
+        final comItem = await lerCupom(
+          'PADARIA X\nITEM 3 PAO FRANCES 4,50\nTOTAL R\$ 12,00\nPIX\n',
+        );
+        expect(comItem.modalidade, ModalidadePagamentoCupom.aVista);
+        expect(comItem.rascunho.parcelas, isNull);
+
+        final comQuantidade = await lerCupom(
+          'MERCADO Y\n001 LEITE 2 X 4,99 9,98\nTOTAL R\$ 9,98\n'
+          'DINHEIRO 10,00\nTROCO 0,02\n',
+        );
+        expect(comQuantidade.modalidade, ModalidadePagamentoCupom.aVista);
+        expect(comQuantidade.rascunho.parcelas, isNull);
+        expect(comQuantidade.rascunho.valorCentavos, 998);
+      },
+    );
+
+    test('reconhece parcelamento escrito de formas comuns', () async {
+      for (final (texto, esperado) in [
+        ('LOJA Z\nTOTAL R\$ 240,00\nCREDITO 3X DE R\$ 80,00\n', 3),
+        ('LOJA Z\nTOTAL R\$ 240,00\nVISA PARCELADO EM 10 VEZES\n', 10),
+        ('LOJA Z\nTOTAL R\$ 240,00\nCARTAO CREDITO\nPARCELA 1/4\n', 4),
+        ('LOJA Z\nTOTAL R\$ 240,00\nPAGAMENTO EM 6X SEM JUROS\n', 6),
+      ]) {
+        final res = await lerCupom(texto);
+        expect(res.rascunho.parcelas, esperado, reason: texto);
+        expect(res.modalidade, ModalidadePagamentoCupom.parcelado);
+      }
+    });
+
+    test('numerosSaoDoContexto aceita so numeros enviados ao modelo', () {
+      const contexto = 'Receitas: R\$ 5.000,00\nDespesas: R\$ 3.000,00 (75%)';
+      expect(
+        AssistenteLocal.numerosSaoDoContexto(
+          '• Despesas de R\$ 3.000,00, 75% do total.',
+          contexto,
+        ),
+        isTrue,
+      );
+      expect(
+        AssistenteLocal.numerosSaoDoContexto(
+          '• Voce gastou R\$ 9.999,99 em mercado.',
+          contexto,
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'explicarMes descarta resposta com valor inventado e usa o resumo local',
+      () async {
+        final assistente = await assistenteComIa(
+          '• Voce gastou R\$ 9.999,99 em mercado este mes, muito acima.',
+        );
+        final grafico = RelGrafico(const [], const []);
+        final evolucao = RelEvolucao(grafico, grafico, grafico);
+        final rel = Relatorio(
+          totalReceitas: 500000,
+          totalDespesas: 300000,
+          despesas: const [],
+          receitas: const [],
+          evolucaoDespesas: evolucao,
+          evolucaoReceitas: evolucao,
+        );
+
+        final res = await assistente.explicarMes(rel, ano: 2026, mes: 12);
+
+        expect(res.usouIaLocal, isFalse);
+        expect(res.texto, isNot(contains('9.999,99')));
+      },
+    );
+
+    test('JSON do modelo com tipo inesperado e ignorado sem excecao', () async {
+      final assistente = await assistenteComIa(
+        '{"descricao": 42, "categoria": ["Lazer"]}',
+      );
+
+      final rascunho = await assistente.interpretarTextoInteligente(
+        'algo 30',
+        tipoPadrao: TipoLancamento.despesa,
+        hoje: DateTime(2026, 12, 7),
+        categorias: const [],
+        contas: const [],
+        cartoes: const [],
+      );
+
+      expect(rascunho.valorCentavos, 3000);
+      expect(rascunho.categoriaId, isNull);
+    });
+
+    test(
+      'pouco espaco livre bloqueia so o download, nao o modelo ja baixado',
+      () {
+        const cap = CapacidadeDispositivo(
+          totalRamBytes: 6000000000,
+          availRamBytes: 3000000000,
+          freeStorageBytes: 1000000000,
+          isLowRamDevice: false,
+          is64Bit: true,
+          android: true,
+        );
+        expect(cap.suportaModeloLocal, isTrue);
+        expect(cap.espacoParaBaixar, isFalse);
+      },
+    );
+    test('entrada rapida escolhe o valor e nao a quantidade', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final assistente = AssistenteLocal(repo);
+      int? valor(String texto) => assistente
+          .interpretarTextoRapido(
+            texto,
+            tipoPadrao: TipoLancamento.despesa,
+            hoje: DateTime(2026, 12, 7),
+            categorias: const [],
+            contas: const [],
+            cartoes: const [],
+          )
+          .valorCentavos;
+
+      expect(valor('paguei 2 pizzas 80'), 8000);
+      expect(valor('almoco 35 com 2 amigos'), 3500);
+      expect(valor('3 cafes 15 padaria'), 1500);
+      expect(valor('2 lanches R\$ 12,50'), 1250);
+      expect(valor('presente da tia 120'), 12000);
+    });
+
+    test(
+      'cupom de credito sem nome do cartao nao escolhe entre varios',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
+        final assistente = AssistenteLocal(
+          repo,
+          leitorComprovante: _LeitorFalso(),
+        );
+        final res = await assistente.interpretarTextoComprovante(
+          'LOJA Z\nTOTAL R\$ 90,00\nCARTAO DE CREDITO A VISTA\n',
+          hoje: DateTime(2026, 12, 7),
+          categorias: const [],
+          contas: const [],
+          cartoes: [
+            Cartao(id: 9, nome: 'Nubank'),
+            Cartao(id: 10, nome: 'Inter'),
+          ],
+        );
+        expect(res.modalidade, ModalidadePagamentoCupom.creditoAVista);
+        expect(res.rascunho.origemChave, isNull);
+        expect(res.resumoPagamento, contains('confira o cartão'));
+      },
+    );
+
+    test('subcategorias casam a palavra inteira do nome do pai', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final assistente = AssistenteLocal(repo);
+      Categoria pai(int id, String nome) => Categoria(
+        id: id,
+        nome: nome,
+        tipo: TipoCategoria.despesa,
+        icone: 'bi-tag',
+        cor: '#6baed6',
+      );
+
+      final casamento = await assistente.analisarCategorias([
+        pai(40, 'Casamento'),
+      ], tipo: TipoCategoria.despesa);
+      expect(casamento.sugestoesSubcategorias, isEmpty);
+
+      final pets = await assistente.analisarCategorias([
+        pai(41, 'Pets/Animais'),
+      ], tipo: TipoCategoria.despesa);
+      expect(
+        pets.sugestoesSubcategorias.map((s) => s.nome),
+        contains('Veterinário'),
+      );
+    });
+  });
 }

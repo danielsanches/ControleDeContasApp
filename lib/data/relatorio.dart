@@ -92,8 +92,16 @@ class RelatorioServico {
     }
 
     final doMes = await carregar(inicio, fim);
+    // Meses anteriores completos + o intervalo escolhido: com período
+    // personalizado (ex.: 10 a 20/03) a barra do mês não soma desde o dia 1.
     final historico = mesmoMes
-        ? await carregar(inicioHistorico, fim)
+        ? [
+            ...await carregar(
+              inicioHistorico,
+              DateTime(inicio.year, inicio.month, 1),
+            ),
+            ...doMes,
+          ]
         : doMes;
 
     bool ehDespesa(_Linha x) =>

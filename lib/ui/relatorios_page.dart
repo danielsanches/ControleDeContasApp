@@ -64,9 +64,9 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
         filtros: _vm.filtros,
         cartoes: _vm.cartoes,
         categorias: _vm.pais,
-        aoAplicar: () {
+        aoAplicar: (editados) {
           Navigator.pop(c);
-          _vm.carregar();
+          _vm.aplicarFiltros(editados);
         },
       ),
     );
@@ -554,14 +554,15 @@ class _FiltrosSheet extends StatefulWidget {
   final RelFiltros filtros;
   final List<Cartao> cartoes;
   final List<Categoria> categorias;
-  final VoidCallback aoAplicar;
+  /// Recebe a cópia editada; fechar o painel sem aplicar descarta a edição.
+  final ValueChanged<RelFiltros> aoAplicar;
 
   @override
   State<_FiltrosSheet> createState() => _FiltrosSheetState();
 }
 
 class _FiltrosSheetState extends State<_FiltrosSheet> {
-  RelFiltros get f => widget.filtros;
+  late final RelFiltros f = widget.filtros.copia();
 
   DateTime get _hoje {
     final agora = DateTime.now();
@@ -807,7 +808,7 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
                     f.subCategoriaId = null;
                     f.cartaoId = null;
                     f.confirmado = null;
-                    widget.aoAplicar();
+                    widget.aoAplicar(f);
                   },
                   child: const Text('Limpar'),
                 ),
@@ -815,7 +816,7 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton(
-                  onPressed: widget.aoAplicar,
+                  onPressed: () => widget.aoAplicar(f),
                   child: const Text('Aplicar'),
                 ),
               ),

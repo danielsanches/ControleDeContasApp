@@ -185,3 +185,21 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `AssistenteLocal._extrairValorCupom`: tolera espaços/pontos do OCR (`240, 00` / `240.00`) e procura até 3 linhas após `VALOR A PAGAR`/`TOTAL` (quando o ML Kit separa colunas em blocos).
 - `LancamentoFormPage`: adicionado `SafeArea(top: false)` e margem inferior no `ListView` para o botão `Salvar` não encostar na barra de navegação do Android.
 - Validado: `flutter analyze` limpo e `flutter test` com 90/90 testes passando (teste de cupom atualizado simulando ruído externo e colunas separadas). Não commitado.
+
+## 2026-12-07 — Revisão da IA local: correções de prioridade alta
+- Cupom OCR: parcelas agora só com contexto explícito e linha a linha (`_extrairParcelasCupom`). Antes "EMITIDA EM 06/12", "ITEM 3" e "2 X 4,99" viravam parcelado no 1º cartão.
+- Texto livre do modelo (`explicarMes`, `explicarCartoes`, `analisarCategorias`) passa por `_gerarTextoVerificado`: se citar número que não estava no prompt, cai no resumo determinístico. JSON do modelo lido com `_textoJson` (lista/número não lança mais `TypeError`).
+- `MotorIaNativo`: fila exclusiva (`_exclusivo`) para carga, inferência e descarga; `liberarMemoria` (segundo plano/pressão/ociosidade) espera a geração em andamento. Cancelar download não mostra mais erro.
+- Download fixado na revisão `9217f5db…` do Hugging Face, com conferência de tamanho (491.400.032 bytes) e SHA-256 calculado em Kotlin (`sha256Arquivo` no canal `dispositivo`, fora da thread principal). Modelo existente com tamanho diferente volta a "não baixado".
+- `CapacidadeDispositivo`: espaço livre (`espacoParaBaixar`) deixou de fazer parte de `suportaModeloLocal`; só bloqueia o botão de download. Antes o modelo baixado ficava inacessível e sem "Apagar" quando o espaço caía abaixo de 2 GB.
+- Validado: `flutter analyze` limpo, 96/96 testes (6 novos). NÃO testado em aparelho: download real com hash, inferência concorrente e liberação em segundo plano.
+
+## 2026-12-07 — Revisão da IA local: correções de prioridade média
+- Entrada rápida (`_escolherValor`): valor explícito (R$, "reais", centavos) > último número que não é quantidade ("2 pizzas 80" → 80; "35 com 2 amigos" → 35) > maior número.
+- Cupom: sem o nome do cartão/conta no texto, só escolhe se houver um único; com vários, mantém a forma de pagamento já selecionada e o resumo pede "confira o cartão/conta".
+- Sugestão de subcategorias casa palavra inteira do nome do pai ("Casamento" não é "casa"; "Pets/Animais" é pet).
+- Relatórios: período dentro de um mês não soma mais os dias antes do "De" na barra mensal; painel de Filtros edita uma cópia (`RelFiltros.copia`) e só grava em Aplicar (`aplicarFiltros`).
+- ProGuard: trocado o `-keep`/`-dontwarn` de `com.google.android.gms.**` por `-keep com.google.android.gms.internal.mlkit_vision_**`. Release arm64 compila (R8 ok): 133,7 MB (antes 133,9 MB; o peso vem das libs nativas do llamadart).
+- Política de privacidade: nova seção 4 (ML Kit envia diagnóstico/uso ao Google sem imagem/texto, segundo a doc do Google; download do modelo no Hugging Face expõe IP). Seções seguintes renumeradas.
+- Validado: `flutter analyze` limpo, 101/101 testes (5 novos). NÃO testado em aparelho: OCR no release com o ProGuard novo, fluxo do cupom com vários cartões.
+- Pendências: preencher Data Safety na Play Console (ML Kit: informações do app/dispositivo e diagnóstico, coletados, finalidade "análise"/"diagnóstico", não compartilhados); publicar a política no GitHub Pages; `minSdk 26` e tamanho do `.aab` por ABI; contas de data com `Duration` no relatório (horário de verão, baixa).

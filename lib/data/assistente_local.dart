@@ -278,10 +278,10 @@ class AssistenteLocal {
     final jsonMapa = _extrairJson(resposta);
     if (jsonMapa == null) return base;
 
-    final descIa = (jsonMapa['descricao'] as String?)?.trim();
-    final catIa = (jsonMapa['categoria'] as String?)?.trim();
+    final descIa = _textoJson(jsonMapa, 'descricao');
+    final catIa = _textoJson(jsonMapa, 'categoria');
     int? catIdIa;
-    if (base.categoriaId == null && catIa != null && catIa.isNotEmpty) {
+    if (base.categoriaId == null && catIa != null) {
       final normIa = _normalizar(catIa);
       for (final c in categorias.where((c) => c.tipo == tipoCat)) {
         if (_normalizar(c.nome) == normIa) {
@@ -293,9 +293,7 @@ class AssistenteLocal {
 
     return RascunhoLancamento(
       tipo: base.tipo,
-      descricao: (base.descricao == null && descIa != null && descIa.isNotEmpty)
-          ? descIa
-          : base.descricao,
+      descricao: base.descricao ?? descIa,
       valorCentavos: base.valorCentavos,
       data: base.data,
       categoriaId: base.categoriaId ?? catIdIa,
@@ -333,22 +331,11 @@ class AssistenteLocal {
     var modalidade = ModalidadePagamentoCupom.indefinido;
     var resumoPagamento = 'Forma de pagamento não identificada';
 
-    final matchParc =
-        RegExp(
-          r'(?:parcelado(?:\s+em)?|cred(?:ito)?\s+parc(?:\.|elado)?|em)\s*(\d{1,2})\s*(?:x|vezes|parcelas?|parc\.?)?',
-        ).firstMatch(normCompleto) ??
-        RegExp(
-          r'\b(\d{1,2})\s*(?:x|vezes|parcelas?|parc\.?)\b',
-        ).firstMatch(normCompleto) ??
-        RegExp(r'parcela\s+\d{1,2}\s*/\s*(\d{1,2})').firstMatch(normCompleto);
-
-    if (matchParc != null) {
-      final n = int.tryParse(matchParc.group(1)!);
-      if (n != null && n >= 2 && n <= 48) {
-        parcelas = n;
-        modalidade = ModalidadePagamentoCupom.parcelado;
-        resumoPagamento = 'Parcelado em ${n}x no cartão de crédito';
-      }
+    final n = _extrairParcelasCupom(linhas);
+    if (n != null) {
+      parcelas = n;
+      modalidade = ModalidadePagamentoCupom.parcelado;
+      resumoPagamento = 'Parcelado em ${n}x no cartão de crédito';
     }
 
     if (modalidade == ModalidadePagamentoCupom.indefinido) {
@@ -385,8 +372,12 @@ class AssistenteLocal {
           break;
         }
       }
-      if (origemChave == null && cartoes.isNotEmpty) {
+      // Sem o nome no cupom, só escolhe se houver um único cartão; senão mantém
+      // a forma de pagamento já selecionada e pede conferência.
+      if (origemChave == null && cartoes.length == 1) {
         origemChave = 'cartao:${cartoes.first.id}';
+      } else if (origemChave == null && cartoes.length > 1) {
+        resumoPagamento = '$resumoPagamento (confira o cartão)';
       }
     } else if (modalidade == ModalidadePagamentoCupom.aVista) {
       for (final c in contas) {
@@ -396,8 +387,10 @@ class AssistenteLocal {
           break;
         }
       }
-      if (origemChave == null && contas.isNotEmpty) {
+      if (origemChave == null && contas.length == 1) {
         origemChave = 'conta:${contas.first.id}';
+      } else if (origemChave == null && contas.length > 1) {
+        resumoPagamento = '$resumoPagamento (confira a conta)';
       }
     }
 
@@ -425,12 +418,9 @@ class AssistenteLocal {
       if (resposta != null) {
         final mapa = _extrairJson(resposta);
         if (mapa != null) {
-          final dIa = (mapa['descricao'] as String?)?.trim();
-          if (descricao == null && dIa != null && dIa.isNotEmpty) {
-            descricao = dIa;
-          }
-          final cIa = (mapa['categoria'] as String?)?.trim();
-          if (categoriaId == null && cIa != null && cIa.isNotEmpty) {
+          descricao ??= _textoJson(mapa, 'descricao');
+          final cIa = _textoJson(mapa, 'categoria');
+          if (categoriaId == null && cIa != null) {
             final normIa = _normalizar(cIa);
             for (final c in catsDespesa) {
               if (_normalizar(c.nome) == normIa) {
@@ -456,6 +446,49 @@ class AssistenteLocal {
       modalidade: modalidade,
       resumoPagamento: resumoPagamento,
     );
+  }
+
+  /// Número de parcelas do cupom, só quando há contexto explícito de
+  /// parcelamento. Busca linha a linha para não casar datas ("EMITIDA EM
+  /// 06/12"), números de item ("ITEM 3") nem quantidade x preço ("2 X 4,99").
+  static int? _extrairParcelasCupom(List<String> linhas) {
+    final explicitos = [
+      // "parcelado 3x", "parcelado em 3 vezes", "cred parc 3"
+      RegExp(
+        r'\b(?:parcelado(?:\s+em)?|cred(?:ito)?\s+parc(?:elado|\.)?)\s*(\d{1,2})(?!\d)(?!\s*[/.,]\s*\d)',
+      ),
+      // "em 3x", "em 3 vezes", "em 3 parcelas"
+      RegExp(r'\bem\s+(\d{1,2})\s*(?:x|vezes|parcelas)\b(?!\s*[\d.,])'),
+      // "3 parcelas", "3 vezes"
+      RegExp(r'\b(\d{1,2})\s+(?:vezes|parcelas)\b'),
+      // "parcela 1/3"
+      RegExp(r'\bparcela\s+\d{1,2}\s*/\s*(\d{1,2})\b'),
+    ];
+    // "3x" ou "3x de R$ 80,00": só em linha de pagamento com cartão, e nunca
+    // seguido de número (seria quantidade x preço unitário).
+    final regexNx = RegExp(r'\b(\d{1,2})\s*x\b(?!\s*[\d.,])');
+    final linhaPagamento = RegExp(
+      r'cred|parc|cartao|visa|master|\belo\b|hiper|amex|forma\s+de\s+pag',
+    );
+
+    int? valido(RegExpMatch? m) {
+      if (m == null) return null;
+      final n = int.tryParse(m.group(1)!);
+      return (n != null && n >= 2 && n <= 48) ? n : null;
+    }
+
+    for (final linha in linhas) {
+      final norm = _normalizar(linha);
+      for (final r in explicitos) {
+        final n = valido(r.firstMatch(norm));
+        if (n != null) return n;
+      }
+      if (linhaPagamento.hasMatch(norm)) {
+        final n = valido(regexNx.firstMatch(norm));
+        if (n != null) return n;
+      }
+    }
+    return null;
   }
 
   static String _corrigirDigitosOcr(String linha) {
@@ -643,7 +676,7 @@ class AssistenteLocal {
         .join('; ');
 
     if (iaAvancadaPronta) {
-      final resposta = await _motor.gerarTexto(
+      final resposta = await _gerarTextoVerificado(
         sistema:
             'Você é um assistente financeiro gentil e objetivo em português do Brasil. '
             'Escreva no máximo 3 tópicos curtos (usando "• ") explicando o mês de forma amigável, '
@@ -657,7 +690,7 @@ class AssistenteLocal {
             'Resumo em 3 tópicos curtos:',
         maxTokens: 200,
       );
-      if (resposta != null && resposta.length >= 20) {
+      if (resposta != null) {
         return ExplicacaoMensal(texto: resposta, usouIaLocal: true);
       }
     }
@@ -742,7 +775,7 @@ class AssistenteLocal {
         .join('; ');
 
     if (iaAvancadaPronta) {
-      final resposta = await _motor.gerarTexto(
+      final resposta = await _gerarTextoVerificado(
         sistema:
             'Você é um assistente financeiro amigável em português do Brasil. '
             'Explique em no máximo 3 tópicos curtos (usando "• ") como funciona '
@@ -754,7 +787,7 @@ class AssistenteLocal {
             'Explicação em 3 tópicos curtos:',
         maxTokens: 210,
       );
-      if (resposta != null && resposta.length >= 20) {
+      if (resposta != null) {
         return ExplicacaoMensal(texto: resposta, usouIaLocal: true);
       }
     }
@@ -902,7 +935,7 @@ class AssistenteLocal {
 
     if (iaAvancadaPronta) {
       final nomesLista = doTipo.map((c) => c.nome).take(15).join(', ');
-      final resposta = await _motor.gerarTexto(
+      final resposta = await _gerarTextoVerificado(
         sistema:
             'Você é um assistente financeiro amigável em português do Brasil. '
             'Explique em 2 tópicos curtos (usando "• ") como manter categorias simples e úteis, '
@@ -914,7 +947,7 @@ class AssistenteLocal {
             'Dica em 2 tópicos curtos:',
         maxTokens: 160,
       );
-      if (resposta != null && resposta.length >= 20) {
+      if (resposta != null) {
         return AnaliseCategorias(
           explicacao: resposta,
           sugestoes: sugestoes,
@@ -964,7 +997,7 @@ class AssistenteLocal {
       List<({String nome, String icone})> subs,
     })>[
       (
-        palavrasPai: ['carro', 'veiculo', 'transporte', 'moto'],
+        palavrasPai: ['carro', 'veiculo', 'veiculos', 'transporte', 'moto'],
         subs: [
           (nome: 'Combustível', icone: 'bi-fuel-pump'),
           (nome: 'Manutenção', icone: 'bi-wrench'),
@@ -1018,7 +1051,7 @@ class AssistenteLocal {
         ],
       ),
       (
-        palavrasPai: ['pet', 'pets', 'animal'],
+        palavrasPai: ['pet', 'pets', 'animal', 'animais'],
         subs: [
           (nome: 'Ração', icone: 'bi-paw'),
           (nome: 'Veterinário', icone: 'bi-heart-pulse'),
@@ -1029,9 +1062,11 @@ class AssistenteLocal {
 
     final resultado = <SugestaoCategoria>[];
     for (final pai in pais) {
-      final normPai = _normalizar(pai.nome);
+      final normPai = _normalizar(pai.nome)
+          .replaceAll(RegExp(r'[^a-z0-9]+'), ' ');
       for (final m in modelos) {
-        final bateu = m.palavrasPai.any((p) => normPai.contains(p));
+        // Palavra inteira: "Casamento" não é "casa", "Tapete" não é "pet".
+        final bateu = m.palavrasPai.any((p) => _contemPalavra(normPai, p));
         if (!bateu) continue;
         for (final sub in m.subs) {
           final normSub = _normalizar(sub.nome);
@@ -1053,6 +1088,48 @@ class AssistenteLocal {
       }
     }
     return resultado;
+  }
+
+  /// Gera texto livre com o modelo local e só aceita a resposta se todo número
+  /// citado nela vier dos dados enviados: um modelo pequeno erra ou inventa
+  /// valores, e aí vale mais o resumo determinístico.
+  Future<String?> _gerarTextoVerificado({
+    required String sistema,
+    required String prompt,
+    required int maxTokens,
+  }) async {
+    final resposta = await _motor.gerarTexto(
+      sistema: sistema,
+      prompt: prompt,
+      maxTokens: maxTokens,
+    );
+    if (resposta == null || resposta.length < 20) return null;
+    return numerosSaoDoContexto(resposta, '$sistema\n$prompt')
+        ? resposta
+        : null;
+  }
+
+  /// True se cada número de [resposta] (valores, datas, percentuais, dias)
+  /// aparece escrito igual em [contexto].
+  @visibleForTesting
+  static bool numerosSaoDoContexto(String resposta, String contexto) {
+    final permitidos = _numerosDoTexto(contexto);
+    return _numerosDoTexto(resposta).every(permitidos.contains);
+  }
+
+  static Set<String> _numerosDoTexto(String texto) =>
+      RegExp(r'\d+(?:[.,/]\d+)*')
+          .allMatches(texto)
+          .map((m) => m.group(0)!)
+          .toSet();
+
+  /// Texto de [chave] no JSON do modelo; null se ausente, vazio ou de outro
+  /// tipo (o modelo às vezes devolve lista ou número).
+  static String? _textoJson(Map<String, dynamic> mapa, String chave) {
+    final v = mapa[chave];
+    if (v is! String) return null;
+    final t = v.trim();
+    return t.isEmpty ? null : t;
   }
 
   static Map<String, dynamic>? _extrairJson(String texto) {
@@ -1155,7 +1232,10 @@ class AssistenteLocal {
       r'(?:r\$\s*|\+\s*)?(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+[.,]\d{1,2}|\d+)(?:\s*reais?)?\b',
       caseSensitive: false,
     );
-    final matchValor = regexValor.firstMatch(texto);
+    final matchValor = _escolherValor(
+      regexValor.allMatches(texto).toList(),
+      texto,
+    );
     if (matchValor != null) {
       valorCentavos = _parseValorCentavos(matchValor.group(1)!);
       if (valorCentavos != null && valorCentavos > 0) {
@@ -1228,6 +1308,68 @@ class AssistenteLocal {
       parcelas: parcelas,
       fixa: fixa,
     );
+  }
+
+  /// Escolhe qual número da frase é o valor: primeiro o explícito (R$, "reais"
+  /// ou com centavos); depois o último que não é quantidade ("2 pizzas");
+  /// por fim o maior ("3 cafés 15 padaria" → 15).
+  static RegExpMatch? _escolherValor(List<RegExpMatch> matches, String texto) {
+    if (matches.length <= 1) return matches.firstOrNull;
+
+    for (final m in matches) {
+      final bruto = m.group(0)!.toLowerCase();
+      if (bruto.contains(r'r$') ||
+          bruto.contains('reais') ||
+          RegExp(r'[.,]\d{1,2}$').hasMatch(m.group(1)!)) {
+        return m;
+      }
+    }
+
+    const ligacoes = {
+      'com',
+      'no',
+      'na',
+      'nos',
+      'nas',
+      'de',
+      'do',
+      'da',
+      'em',
+      'pelo',
+      'pela',
+      'para',
+      'pra',
+      'por',
+      'via',
+      'hoje',
+      'ontem',
+      'anteontem',
+      'e',
+      'a',
+      'o',
+    };
+    bool ehQuantidade(RegExpMatch m) {
+      final depois = RegExp(
+        r'^\s+([a-zà-ú]+)',
+        caseSensitive: false,
+      ).firstMatch(texto.substring(m.end));
+      if (depois == null) return false;
+      return !ligacoes.contains(_normalizar(depois.group(1)!));
+    }
+
+    final candidatos = matches.where((m) => !ehQuantidade(m)).toList();
+    if (candidatos.isNotEmpty) return candidatos.last;
+
+    RegExpMatch? maior;
+    var maiorValor = -1;
+    for (final m in matches) {
+      final v = _parseValorCentavos(m.group(1)!) ?? -1;
+      if (v > maiorValor) {
+        maior = m;
+        maiorValor = v;
+      }
+    }
+    return maior;
   }
 
   // ---------- Sugestão silenciosa pelo histórico SQLite ----------

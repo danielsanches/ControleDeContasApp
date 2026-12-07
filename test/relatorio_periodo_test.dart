@@ -137,4 +137,60 @@ void main() {
     expect(find.byType(SeletorMes), findsOneWidget);
     expect(vm.filtros.temPeriodo, isFalse);
   });
+
+  test('periodo dentro de um mes: barra do mes conta so o intervalo', () async {
+    await prepararBanco();
+    final conta = (await app.repo.listarContas()).first;
+    final cat = (await app.repo.listarCategorias(TipoCategoria.despesa)).first;
+    for (final (dia, valor) in [(5, 10000), (15, 20000), (25, 40000)]) {
+      await app.repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Gasto $dia',
+          valor: valor,
+          data: DateTime(2026, 3, dia),
+          contaId: conta.id,
+          categoriaId: cat.id,
+          confirmado: true,
+        ),
+      );
+    }
+
+    final rel = await app.relatorio.obter(
+      2026,
+      3,
+      RelFiltros(
+        dataInicio: DateTime(2026, 3, 10),
+        dataFim: DateTime(2026, 3, 20),
+      ),
+    );
+
+    expect(rel.totalDespesas, 20000);
+    expect(rel.evolucaoDespesas.mensal.series.single.valores.last, 20000);
+  });
+
+  testWidgets('fechar o painel de filtros sem Aplicar descarta a edicao', (
+    tester,
+  ) async {
+    await tester.runAsync(prepararBanco);
+    final vm = RelatoriosViewModel(referencia: DateTime(2026, 12, 7));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Tema.claro(),
+        home: RelatoriosPage(viewModel: vm),
+      ),
+    );
+    await esperar(tester);
+
+    await tester.tap(find.byIcon(Icons.filter_list));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('30 dias'));
+    await tester.pumpAndSettle();
+
+    Navigator.of(tester.element(find.text('30 dias'))).pop();
+    await esperar(tester);
+
+    expect(vm.filtros.temPeriodo, isFalse);
+    expect(find.byType(SeletorMes), findsOneWidget);
+  });
 }

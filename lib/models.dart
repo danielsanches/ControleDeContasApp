@@ -412,6 +412,27 @@ class RelFiltros {
   DateTime? dataFim;
 
   bool get temPeriodo => dataInicio != null && dataFim != null;
+
+  /// Cópia para edição (o painel de filtros só grava ao tocar em Aplicar).
+  RelFiltros copia() => RelFiltros(
+    categoriaPaiId: categoriaPaiId,
+    subCategoriaId: subCategoriaId,
+    cartaoId: cartaoId,
+    confirmado: confirmado,
+    baseCartao: baseCartao,
+    dataInicio: dataInicio,
+    dataFim: dataFim,
+  );
+
+  void copiarDe(RelFiltros outro) {
+    categoriaPaiId = outro.categoriaPaiId;
+    subCategoriaId = outro.subCategoriaId;
+    cartaoId = outro.cartaoId;
+    confirmado = outro.confirmado;
+    baseCartao = outro.baseCartao;
+    dataInicio = outro.dataInicio;
+    dataFim = outro.dataFim;
+  }
 }
 
 class Relatorio {

@@ -323,7 +323,10 @@ class _SeletorAssistente extends StatelessWidget {
                     : null,
               ),
               if (cap.suportaModeloLocal && ativo)
-                _PainelModeloLocal(motor: assistente.motor),
+                _PainelModeloLocal(
+                  motor: assistente.motor,
+                  podeBaixar: cap.espacoParaBaixar,
+                ),
             ],
           ),
         ),
@@ -333,8 +336,12 @@ class _SeletorAssistente extends StatelessWidget {
 }
 
 class _PainelModeloLocal extends StatelessWidget {
-  const _PainelModeloLocal({required this.motor});
+  const _PainelModeloLocal({required this.motor, required this.podeBaixar});
   final MotorIaLocal motor;
+
+  /// Espaço livre suficiente para baixar (não impede usar nem apagar um
+  /// modelo já baixado).
+  final bool podeBaixar;
 
   @override
   Widget build(BuildContext context) {
@@ -410,12 +417,14 @@ class _PainelModeloLocal extends StatelessWidget {
                   children: [
                     Text(
                       motor.ultimoErro ??
-                          'Baixe uma única vez (Wi-Fi recomendado). Todos os dados permanecem no aparelho.',
+                          (podeBaixar
+                              ? 'Baixe uma única vez (Wi-Fi recomendado). Todos os dados permanecem no aparelho.'
+                              : 'Espaço livre insuficiente (mínimo 2 GB livres para baixar o modelo).'),
                       style: const TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 8),
                     FilledButton.tonalIcon(
-                      onPressed: motor.baixarModelo,
+                      onPressed: podeBaixar ? motor.baixarModelo : null,
                       icon: const Icon(Icons.download_rounded, size: 18),
                       label: const Text('Baixar modelo offline'),
                     ),

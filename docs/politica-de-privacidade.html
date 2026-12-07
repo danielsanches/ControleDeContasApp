@@ -128,19 +128,41 @@
 
       <h2>3. Coleta, Transmissão e Compartilhamento</h2>
       <p>
-        O <strong>Contas Simples</strong> <strong>não coleta</strong>, <strong>não transmite</strong>, <strong>não vende</strong> e
-        <strong>não compartilha</strong> dados pessoais ou financeiros com o desenvolvedor ou com terceiros.
-        O aplicativo não utiliza ferramentas de análise (analytics), rastreamento publicitário ou anúncios.
+        O <strong>Contas Simples</strong> <strong>não transmite</strong>, <strong>não vende</strong> e
+        <strong>não compartilha</strong> seus dados pessoais ou financeiros com o desenvolvedor ou com terceiros.
+        O aplicativo não possui anúncios nem ferramentas próprias de análise (analytics) ou rastreamento publicitário.
+        As únicas conexões com a internet ocorrem nos recursos opcionais descritos na seção 4.
       </p>
 
-      <h2>4. Autenticação Biométrica</h2>
+      <h2>4. Assistente Local e Leitura de Cupom</h2>
+      <p>Os recursos do assistente funcionam no próprio aparelho. Dois deles, opcionais, usam a internet de forma limitada:</p>
+      <ul>
+        <li>
+          <strong>Leitura de cupom/comprovante (Android):</strong> a foto tirada ou escolhida por você é lida no próprio aparelho
+          pelo Google ML Kit (reconhecimento de texto embutido) apenas para preencher o formulário, que você confere antes de salvar.
+          O aplicativo não envia a foto nem o texto lido e não os grava no banco de dados. O ML Kit, componente do Google, envia ao Google dados técnicos
+          de diagnóstico e uso (por exemplo: fabricante e modelo do aparelho, versões do Android e do aplicativo, um identificador
+          por instalação, desempenho, códigos de erro, formato e tamanho da imagem), criptografados em trânsito (HTTPS). Segundo a
+          documentação do Google, essa lista não inclui a imagem nem o texto reconhecido, e esses dados não são repassados a terceiros.
+          A leitura de cupom pode ser desligada em <em>Mais &gt; Assistente</em>.
+          Referência: <a href="https://developers.google.com/ml-kit/android-data-disclosure">Divulgação de dados do ML Kit</a>.
+        </li>
+        <li>
+          <strong>IA local avançada (opcional, Android):</strong> ao tocar em <em>Baixar modelo offline</em>, o aplicativo baixa uma
+          única vez um modelo de linguagem aberto (Qwen 2.5, ~490 MB) do site Hugging Face. Como em qualquer download, o servidor
+          recebe dados técnicos da conexão, como o endereço IP e o horário. Nenhum dado seu é enviado: depois de baixado, o modelo roda
+          inteiramente no aparelho, e você pode apagá-lo a qualquer momento na mesma tela.
+        </li>
+      </ul>
+
+      <h2>5. Autenticação Biométrica</h2>
       <p>
         Caso você ative o bloqueio por biometria nas configurações do aplicativo, a verificação (impressão digital, reconhecimento facial ou PIN do aparelho)
         é executada exclusivamente pelo sistema operacional Android. O aplicativo recebe apenas o resultado da validação (autorizado ou não) e
         <strong>não acessa, não lê e não armazena</strong> dados biométricos.
       </p>
 
-      <h2>5. Backup, Exportação e Segundo Plano</h2>
+      <h2>6. Backup, Exportação e Segundo Plano</h2>
       <p>
         O aplicativo permite gerar arquivos de backup em formato JSON de duas formas, ambas sob seu controle direto:
       </p>
@@ -152,7 +174,7 @@
         O aplicativo não acessa outros arquivos do seu dispositivo além da pasta ou do arquivo selecionados explicitamente por você.
       </p>
 
-      <h2>6. Segurança, Retenção e Exclusão de Dados (LGPD)</h2>
+      <h2>7. Segurança, Retenção e Exclusão de Dados (LGPD)</h2>
       <p>
         Como todos os dados ficam apenas no seu aparelho, você tem controle total sobre sua retenção e exclusão. A qualquer momento você pode:
       </p>
@@ -165,13 +187,13 @@
         Caso tenha ativado o backup em uma pasta do dispositivo ou compartilhado arquivos JSON, a exclusão desses arquivos externos deve ser feita diretamente na pasta escolhida.
       </p>
 
-      <h2>7. Alterações nesta Política</h2>
+      <h2>8. Alterações nesta Política</h2>
       <p>
         Esta Política de Privacidade pode ser atualizada caso novas funcionalidades sejam adicionadas ao aplicativo.
         A versão vigente estará sempre disponível neste endereço com a data de atualização revisada.
       </p>
 
-      <h2>8. Contato</h2>
+      <h2>9. Contato</h2>
       <p>
         Em caso de dúvidas sobre esta Política de Privacidade ou sobre o funcionamento do aplicativo, entre em contato pelo e-mail:
         <strong>dss.free.apps@gmail.com</strong>.

@@ -101,6 +101,11 @@ class RelatoriosViewModel extends BaseViewModel {
     return carregar();
   }
 
+  Future<void> aplicarFiltros(RelFiltros editados) {
+    filtros.copiarDe(editados);
+    return carregar();
+  }
+
   Future<void> limparPeriodo() {
     filtros.dataInicio = null;
     filtros.dataFim = null;

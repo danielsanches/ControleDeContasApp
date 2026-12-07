@@ -27,7 +27,9 @@ class CapacidadeDispositivo {
   /// Aparelhos vendidos como 6 GB+ (~5,2 GB+ em `totalMem`) rodam com folga.
   static const ramConfortavelBytes = 5200000000;
 
-  /// Espaço livre mínimo para baixar e manter um modelo compacto INT4 (~600 MB).
+  /// Espaço livre mínimo para baixar um modelo compacto INT4 (~490 MB) com folga.
+  /// Vale só antes do download: depois dele o espaço livre cai, e o modelo já
+  /// baixado precisa continuar utilizável (e removível).
   static const minArmazenamentoBytes = 2000000000;
 
   final int totalRamBytes;
@@ -44,8 +46,9 @@ class CapacidadeDispositivo {
       android &&
       is64Bit &&
       !isLowRamDevice &&
-      totalRamBytes >= minRamModeloLocalBytes &&
-      freeStorageBytes >= minArmazenamentoBytes;
+      totalRamBytes >= minRamModeloLocalBytes;
+
+  bool get espacoParaBaixar => freeStorageBytes >= minArmazenamentoBytes;
 
   bool get memoriaConfortavel =>
       suportaModeloLocal && totalRamBytes >= ramConfortavelBytes;
@@ -63,9 +66,6 @@ class CapacidadeDispositivo {
     }
     if (!is64Bit) {
       return 'Desabilitado automaticamente (requer Android 64-bit).';
-    }
-    if (freeStorageBytes < minArmazenamentoBytes) {
-      return 'Espaço livre insuficiente (mínimo 2 GB livres para o modelo).';
     }
     if (!memoriaConfortavel) {
       return '$ram GB de RAM detectados — elegível apenas para modelo compacto.';

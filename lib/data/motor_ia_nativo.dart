@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -28,6 +29,22 @@ class MotorIaNativo implements MotorIaLocal {
   HttpClient? _clienteDownload;
   bool _cancelado = false;
 
+  /// Fila de uso exclusivo do motor: inferência, carga e descarga rodam uma
+  /// por vez. Evita carregar o modelo duas vezes (RAM em dobro) e descartar
+  /// o motor nativo no meio de uma geração.
+  Future<void> _fila = Future.value();
+
+  static const _canal = MethodChannel(
+    'br.com.contas.contas_simples/dispositivo',
+  );
+
+  Future<T> _exclusivo<T>(Future<T> Function() acao) {
+    final anterior = _fila;
+    final vez = Completer<void>();
+    _fila = vez.future;
+    return anterior.then((_) => acao()).whenComplete(vez.complete);
+  }
+
   static const _ociosidadeMaxima = Duration(minutes: 2);
 
   Future<File> _arquivoModelo() async {
@@ -47,7 +64,9 @@ class MotorIaNativo implements MotorIaLocal {
     }
     try {
       final arquivo = await _arquivoModelo();
-      final existe = await arquivo.exists() && await arquivo.length() > 1000000;
+      final existe =
+          await arquivo.exists() &&
+          await arquivo.length() == InfoModeloLocal.tamanhoBytes;
       estado.value = existe
           ? (_engine != null
                 ? EstadoModeloLocal.carregado
@@ -104,6 +123,21 @@ class MotorIaNativo implements MotorIaLocal {
       await saida.close();
       saida = null;
 
+      if (recebidos != InfoModeloLocal.tamanhoBytes) {
+        throw HttpException(
+          'Download incompleto ($recebidos de ${InfoModeloLocal.tamanhoBytes} bytes).',
+        );
+      }
+      final hash = await _canal.invokeMethod<String>('sha256Arquivo', {
+        'caminho': parcial.path,
+      });
+      if (_cancelado) throw const _DownloadCancelado();
+      if (hash?.toLowerCase() != InfoModeloLocal.sha256) {
+        throw const FormatException(
+          'Arquivo baixado não confere com o modelo esperado (SHA-256).',
+        );
+      }
+
       if (await destino.exists()) await destino.delete();
       await parcial.rename(destino.path);
 
@@ -115,7 +149,8 @@ class MotorIaNativo implements MotorIaLocal {
       estado.value = EstadoModeloLocal.naoBaixado;
     } catch (e) {
       await _limparParcial(saida, parcial);
-      _ultimoErro = 'Não foi possível baixar o modelo: $e';
+      // Cancelar fecha a conexão à força, o que chega aqui como erro de rede.
+      _ultimoErro = _cancelado ? null : 'Não foi possível baixar o modelo: $e';
       progressoDownload.value = 0;
       estado.value = EstadoModeloLocal.naoBaixado;
     } finally {
@@ -165,6 +200,14 @@ class MotorIaNativo implements MotorIaLocal {
       return null;
     }
 
+    return _exclusivo(() => _gerar(sistema, prompt, maxTokens));
+  }
+
+  Future<String?> _gerar(String sistema, String prompt, int maxTokens) async {
+    if (estado.value != EstadoModeloLocal.pronto &&
+        estado.value != EstadoModeloLocal.carregado) {
+      return null;
+    }
     _ultimoErro = null;
     try {
       if (_engine == null) {
@@ -194,7 +237,7 @@ class MotorIaNativo implements MotorIaLocal {
       return texto.isEmpty ? null : texto;
     } catch (e) {
       _ultimoErro = 'Erro na inferência local: $e';
-      await liberarMemoria();
+      await _descarregar();
       return null;
     }
   }
@@ -206,8 +249,16 @@ class MotorIaNativo implements MotorIaLocal {
     });
   }
 
+  /// Entra na fila: se houver inferência em andamento, o modelo só é
+  /// descarregado quando ela terminar.
   @override
-  Future<void> liberarMemoria() async {
+  Future<void> liberarMemoria() {
+    _timerOciosidade?.cancel();
+    _timerOciosidade = null;
+    return _exclusivo(_descarregar);
+  }
+
+  Future<void> _descarregar() async {
     _timerOciosidade?.cancel();
     _timerOciosidade = null;
     final eng = _engine;
