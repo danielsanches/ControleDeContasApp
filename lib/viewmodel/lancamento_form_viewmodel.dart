@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app.dart';
 import '../data/assistente_local.dart';
+import '../data/leitor_comprovante.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../ui/util.dart';
@@ -82,6 +83,7 @@ class LancamentoFormViewModel extends BaseViewModel {
   bool get pronto => _pronto;
   bool get salvando => _salvando;
   bool get assistenteAtivo => _assistente.ativo.value;
+  bool get leituraCupomDisponivel => _assistente.leituraCupomDisponivel;
   SugestaoHistorico? get sugestao => _sugestao;
 
   String get titulo => '${edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';
@@ -213,17 +215,7 @@ class LancamentoFormViewModel extends BaseViewModel {
     notificar();
   }
 
-  Future<RascunhoLancamento> aplicarTextoRapido(String texto) async {
-    final rascunho = await _assistente.interpretarTextoInteligente(
-      texto,
-      tipoPadrao: _tipo,
-      hoje: _agora(),
-      categorias: _categorias,
-      contas: _contas,
-      cartoes: _cartoes,
-    );
-    if (descartado || !rascunho.temAlgoUtil) return rascunho;
-
+  void _aplicarRascunhoNoEstado(RascunhoLancamento rascunho) {
     if (rascunho.tipo != _tipo) {
       definirTipo(rascunho.tipo);
     }
@@ -242,10 +234,44 @@ class LancamentoFormViewModel extends BaseViewModel {
     } else if (rascunho.fixa) {
       _fixa = true;
       _parcelado = false;
+    } else {
+      _parcelado = false;
     }
     _sugestao = null;
     notificar();
+  }
+
+  Future<RascunhoLancamento> aplicarTextoRapido(String texto) async {
+    final rascunho = await _assistente.interpretarTextoInteligente(
+      texto,
+      tipoPadrao: _tipo,
+      hoje: _agora(),
+      categorias: _categorias,
+      contas: _contas,
+      cartoes: _cartoes,
+    );
+    if (descartado || !rascunho.temAlgoUtil) return rascunho;
+    _aplicarRascunhoNoEstado(rascunho);
     return rascunho;
+  }
+
+  Future<ResultadoComprovante?> lerComprovante(
+    OrigemImagemComprovante origem,
+  ) async {
+    final textoOcr = await _assistente.leitorComprovante.lerTexto(origem);
+    if (descartado || textoOcr == null || textoOcr.trim().isEmpty) return null;
+    final res = await _assistente.interpretarTextoComprovante(
+      textoOcr,
+      hoje: _agora(),
+      categorias: _categorias,
+      contas: _contas,
+      cartoes: _cartoes,
+    );
+    if (descartado) return null;
+    if (res.rascunho.temAlgoUtil) {
+      _aplicarRascunhoNoEstado(res.rascunho);
+    }
+    return res;
   }
 
   Future<void> atualizarSugestao(String descricao) async {

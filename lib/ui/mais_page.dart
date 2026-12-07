@@ -252,6 +252,43 @@ class _SeletorAssistente extends StatelessWidget {
         ),
         const Divider(indent: 70),
         ValueListenableBuilder<bool>(
+          valueListenable: assistente.leituraCupomAtiva,
+          builder: (context, ativoCupom, _) {
+            final suportado = assistente.leitorComprovante.suportado;
+            return SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 4,
+              ),
+              secondary: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF74BC8C).withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(
+                  Icons.document_scanner_outlined,
+                  color: Color(0xFF58A876),
+                ),
+              ),
+              title: const Text(
+                'Leitura de cupom e comprovante (OCR)',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                suportado
+                    ? 'Lê fotos de cupons e identifica pagamento à vista ou parcelado (100% offline)'
+                    : 'Disponível apenas no Android',
+                style: const TextStyle(fontSize: 12),
+              ),
+              value: suportado && ativoCupom,
+              onChanged: suportado ? assistente.definirLeituraCupomAtiva : null,
+            );
+          },
+        ),
+        const Divider(indent: 70),
+        ValueListenableBuilder<bool>(
           valueListenable: assistente.modeloLocalAtivo,
           builder: (context, ativo, _) => Column(
             children: [

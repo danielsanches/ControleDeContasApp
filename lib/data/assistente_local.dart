@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../models.dart';
 import '../ui/util.dart';
 import 'capacidade_dispositivo.dart';
+import 'leitor_comprovante.dart';
+import 'leitor_comprovante_plataforma.dart';
 import 'motor_ia_local.dart';
 import 'motor_ia_plataforma.dart';
 import 'repositorio.dart';
@@ -111,6 +113,21 @@ class AnaliseCategorias {
   final bool usouIaLocal;
 }
 
+enum ModalidadePagamentoCupom { aVista, creditoAVista, parcelado, indefinido }
+
+/// Resultado da leitura de um cupom fiscal ou comprovante via OCR offline.
+class ResultadoComprovante {
+  const ResultadoComprovante({
+    required this.rascunho,
+    required this.modalidade,
+    required this.resumoPagamento,
+  });
+
+  final RascunhoLancamento rascunho;
+  final ModalidadePagamentoCupom modalidade;
+  final String resumoPagamento;
+}
+
 /// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
 /// Também coordena o modelo SLM local opcional (Camada 2) respeitando a RAM.
 class AssistenteLocal {
@@ -118,18 +135,25 @@ class AssistenteLocal {
     this._repo, {
     DetectorCapacidade? detector,
     MotorIaLocal? motor,
+    LeitorComprovante? leitorComprovante,
   }) : _detector = detector ?? DetectorCapacidade(),
-       _motor = motor ?? criarMotorIaLocal();
+       _motor = motor ?? criarMotorIaLocal(),
+       _leitorComprovante = leitorComprovante ?? criarLeitorComprovante();
 
   static const _chaveAtivo = 'assistente_ativo';
   static const _chaveModeloLocal = 'assistente_modelo_local';
+  static const _chaveLeituraCupom = 'assistente_leitura_cupom';
 
   final Repositorio _repo;
   final DetectorCapacidade _detector;
   final MotorIaLocal _motor;
+  final LeitorComprovante _leitorComprovante;
 
   /// Camada 1 (dicas discretas, sugestão por histórico e entrada rápida).
   final ValueNotifier<bool> ativo = ValueNotifier(true);
+
+  /// Leitura de cupom/comprovante via OCR offline (Android).
+  final ValueNotifier<bool> leituraCupomAtiva = ValueNotifier(false);
 
   /// Camada 2 (SLM local): sempre false em aparelhos com < 4 GB de RAM / não elegíveis.
   final ValueNotifier<bool> modeloLocalAtivo = ValueNotifier(false);
@@ -137,6 +161,10 @@ class AssistenteLocal {
   CapacidadeDispositivo _capacidade = const CapacidadeDispositivo.indisponivel();
   CapacidadeDispositivo get capacidade => _capacidade;
   MotorIaLocal get motor => _motor;
+  LeitorComprovante get leitorComprovante => _leitorComprovante;
+
+  bool get leituraCupomDisponivel =>
+      _leitorComprovante.suportado && leituraCupomAtiva.value;
 
   bool get iaAvancadaPronta =>
       _capacidade.suportaModeloLocal &&
@@ -148,6 +176,13 @@ class AssistenteLocal {
     _capacidade = await _detector.detectar();
     final salvoAtivo = await _repo.obterPreferencia(_chaveAtivo);
     ativo.value = salvoAtivo != '0';
+
+    if (_leitorComprovante.suportado) {
+      final salvoCupom = await _repo.obterPreferencia(_chaveLeituraCupom);
+      leituraCupomAtiva.value = salvoCupom != '0';
+    } else {
+      leituraCupomAtiva.value = false;
+    }
 
     if (!_capacidade.suportaModeloLocal) {
       modeloLocalAtivo.value = false;
@@ -161,6 +196,15 @@ class AssistenteLocal {
   Future<void> definirAtivo(bool valor) async {
     ativo.value = valor;
     await _repo.salvarPreferencia(_chaveAtivo, valor ? '1' : '0');
+  }
+
+  Future<void> definirLeituraCupomAtiva(bool valor) async {
+    if (valor && !_leitorComprovante.suportado) {
+      leituraCupomAtiva.value = false;
+      return;
+    }
+    leituraCupomAtiva.value = valor;
+    await _repo.salvarPreferencia(_chaveLeituraCupom, valor ? '1' : '0');
   }
 
   Future<void> definirModeloLocalAtivo(bool valor) async {
@@ -253,6 +297,243 @@ class AssistenteLocal {
       parcelas: base.parcelas,
       fixa: base.fixa,
     );
+  }
+
+  /// Interpreta o texto extraído por OCR de um cupom fiscal ou comprovante,
+  /// identificando estabelecimento, valor total, data, categoria e se foi
+  /// pago à vista ou parcelado.
+  Future<ResultadoComprovante> interpretarTextoComprovante(
+    String textoOcr, {
+    required DateTime hoje,
+    required List<Categoria> categorias,
+    required List<Conta> contas,
+    required List<Cartao> cartoes,
+  }) async {
+    final linhas = textoOcr
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final normCompleto = _normalizar(textoOcr);
+
+    // 1) Valor total (prioriza linhas com rótulo de total/pagamento)
+    final valorCentavos = _extrairValorCupom(linhas);
+
+    // 2) Data de emissão / transação
+    final data = _extrairDataCupom(linhas, hoje);
+
+    // 3) Modalidade: parcelado x crédito à vista x débito/Pix/dinheiro à vista
+    int? parcelas;
+    var modalidade = ModalidadePagamentoCupom.indefinido;
+    var resumoPagamento = 'Forma de pagamento não identificada';
+
+    final matchParc =
+        RegExp(
+          r'(?:parcelado(?:\s+em)?|cred(?:ito)?\s+parc(?:\.|elado)?|em)\s*(\d{1,2})\s*(?:x|vezes|parcelas?|parc\.?)?',
+        ).firstMatch(normCompleto) ??
+        RegExp(
+          r'\b(\d{1,2})\s*(?:x|vezes|parcelas?|parc\.?)\b',
+        ).firstMatch(normCompleto) ??
+        RegExp(r'parcela\s+\d{1,2}\s*/\s*(\d{1,2})').firstMatch(normCompleto);
+
+    if (matchParc != null) {
+      final n = int.tryParse(matchParc.group(1)!);
+      if (n != null && n >= 2 && n <= 48) {
+        parcelas = n;
+        modalidade = ModalidadePagamentoCupom.parcelado;
+        resumoPagamento = 'Parcelado em ${n}x no cartão de crédito';
+      }
+    }
+
+    if (modalidade == ModalidadePagamentoCupom.indefinido) {
+      if (RegExp(
+        r'credito\s+a\s+vista|cartao\s+(de\s+)?credito|mastercard\s+credito|visa\s+credito|elo\s+credito|\bcredito\b',
+      ).hasMatch(normCompleto)) {
+        modalidade = ModalidadePagamentoCupom.creditoAVista;
+        resumoPagamento = 'Cartão de crédito à vista';
+      } else if (RegExp(r'\bpix\b').hasMatch(normCompleto)) {
+        modalidade = ModalidadePagamentoCupom.aVista;
+        resumoPagamento = 'Pago à vista (Pix)';
+      } else if (RegExp(r'debito|cartao\s+(de\s+)?debito').hasMatch(normCompleto)) {
+        modalidade = ModalidadePagamentoCupom.aVista;
+        resumoPagamento = 'Pago à vista (Débito)';
+      } else if (RegExp(r'\bdinheiro\b|\ba\s+vista\b').hasMatch(normCompleto)) {
+        modalidade = ModalidadePagamentoCupom.aVista;
+        resumoPagamento = 'Pago à vista';
+      }
+    }
+
+    // 4) Estabelecimento / descrição
+    var descricao = _extrairEstabelecimentoCupom(linhas);
+
+    // 5) Origem (cartão vs. conta)
+    String? origemChave;
+    final ehCredito =
+        modalidade == ModalidadePagamentoCupom.parcelado ||
+        modalidade == ModalidadePagamentoCupom.creditoAVista;
+    if (ehCredito) {
+      for (final c in cartoes) {
+        final nome = _normalizar(c.nome);
+        if (nome.length >= 2 && _contemPalavra(normCompleto, nome)) {
+          origemChave = 'cartao:${c.id}';
+          break;
+        }
+      }
+      if (origemChave == null && cartoes.isNotEmpty) {
+        origemChave = 'cartao:${cartoes.first.id}';
+      }
+    } else if (modalidade == ModalidadePagamentoCupom.aVista) {
+      for (final c in contas) {
+        final nome = _normalizar(c.nome);
+        if (nome.length >= 2 && _contemPalavra(normCompleto, nome)) {
+          origemChave = 'conta:${c.id}';
+          break;
+        }
+      }
+      if (origemChave == null && contas.isNotEmpty) {
+        origemChave = 'conta:${contas.first.id}';
+      }
+    }
+
+    // 6) Categoria pelo estabelecimento/texto
+    final catsDespesa = categorias
+        .where((c) => c.tipo == TipoCategoria.despesa)
+        .toList();
+    var categoriaId = _inferirCategoriaId(normCompleto, catsDespesa);
+
+    // 7) Refinamento opcional com IA local (Qwen) se faltou descrição ou categoria
+    if (iaAvancadaPronta && (descricao == null || categoriaId == null)) {
+      final nomesCats = catsDespesa.map((c) => c.nome).take(20).join(', ');
+      final recorte = textoOcr.length > 600
+          ? textoOcr.substring(0, 600)
+          : textoOcr;
+      final resposta = await _motor.gerarTexto(
+        sistema:
+            'Você lê texto OCR de um cupom fiscal brasileiro. '
+            'Responda APENAS um JSON válido com: "descricao" (nome curto do estabelecimento) '
+            'e "categoria" (uma das categorias listadas ou null).',
+        prompt:
+            'Cupom:\n$recorte\n\nCategorias: [$nomesCats]\nJSON:',
+        maxTokens: 90,
+      );
+      if (resposta != null) {
+        final mapa = _extrairJson(resposta);
+        if (mapa != null) {
+          final dIa = (mapa['descricao'] as String?)?.trim();
+          if (descricao == null && dIa != null && dIa.isNotEmpty) {
+            descricao = dIa;
+          }
+          final cIa = (mapa['categoria'] as String?)?.trim();
+          if (categoriaId == null && cIa != null && cIa.isNotEmpty) {
+            final normIa = _normalizar(cIa);
+            for (final c in catsDespesa) {
+              if (_normalizar(c.nome) == normIa) {
+                categoriaId = c.id;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return ResultadoComprovante(
+      rascunho: RascunhoLancamento(
+        tipo: TipoLancamento.despesa,
+        descricao: descricao,
+        valorCentavos: valorCentavos,
+        data: data,
+        categoriaId: categoriaId,
+        origemChave: origemChave,
+        parcelas: parcelas,
+      ),
+      modalidade: modalidade,
+      resumoPagamento: resumoPagamento,
+    );
+  }
+
+  static int? _extrairValorCupom(List<String> linhas) {
+    final regexMoeda = RegExp(
+      r'(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\b',
+      caseSensitive: false,
+    );
+    final regexRotulo = RegExp(
+      r'valor\s+a\s+pagar|valor\s+total|total\s+r\$|valor\s+pago|valor\s+do\s+pix|\btotal\b',
+    );
+
+    // 1) Busca em linhas com rótulo explícito (de baixo para cima, onde fica o total final)
+    for (var i = linhas.length - 1; i >= 0; i--) {
+      final norm = _normalizar(linhas[i]);
+      if (!regexRotulo.hasMatch(norm)) continue;
+      if (norm.contains('tribut') || norm.contains('imposto')) continue;
+      final matches = regexMoeda.allMatches(linhas[i]).toList();
+      if (matches.isNotEmpty) {
+        final v = _parseValorCentavos(matches.last.group(1)!);
+        if (v != null && v > 0) return v;
+      }
+      // Alguns cupons colocam o rótulo em uma linha e o valor na próxima
+      if (i + 1 < linhas.length) {
+        final prox = regexMoeda.firstMatch(linhas[i + 1]);
+        if (prox != null) {
+          final v = _parseValorCentavos(prox.group(1)!);
+          if (v != null && v > 0) return v;
+        }
+      }
+    }
+
+    // 2) Fallback: maior valor monetário com 2 casas decimais no cupom
+    int? maior;
+    for (final l in linhas) {
+      final norm = _normalizar(l);
+      if (norm.contains('troco') || norm.contains('tribut')) continue;
+      for (final m in regexMoeda.allMatches(l)) {
+        final v = _parseValorCentavos(m.group(1)!);
+        if (v != null && v > 0 && (maior == null || v > maior)) {
+          maior = v;
+        }
+      }
+    }
+    return maior;
+  }
+
+  static DateTime? _extrairDataCupom(List<String> linhas, DateTime hoje) {
+    final regexData = RegExp(r'\b(\d{2})/(\d{2})/(\d{2,4})\b');
+    for (final l in linhas) {
+      final m = regexData.firstMatch(l);
+      if (m == null) continue;
+      final dia = int.tryParse(m.group(1)!) ?? 0;
+      final mes = int.tryParse(m.group(2)!) ?? 0;
+      var ano = int.tryParse(m.group(3)!) ?? 0;
+      if (ano < 100) ano += 2000;
+      if (ano >= 2000 &&
+          ano <= hoje.year + 1 &&
+          mes >= 1 &&
+          mes <= 12 &&
+          dia >= 1 &&
+          dia <= diasNoMes(ano, mes)) {
+        return DateTime(ano, mes, dia);
+      }
+    }
+    return null;
+  }
+
+  static String? _extrairEstabelecimentoCupom(List<String> linhas) {
+    final ignorar = RegExp(
+      r'^(cnpj|cpf|ie\b|im\b|danfe|nfc-?e|extrato|cupom\s+fiscal|documento\s+auxiliar|comprovante|via\s+cliente|via\s+estabelecimento|rua\b|av\b|avenida|cep\b|fone|tel\b|www\.|http)',
+    );
+    for (final l in linhas.take(8)) {
+      final limpa = l.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (limpa.length < 3 || limpa.length > 48) continue;
+      final norm = _normalizar(limpa);
+      if (ignorar.hasMatch(norm)) continue;
+      if (!RegExp(r'[a-z]{3,}').hasMatch(norm)) continue;
+      // Evita linhas que são quase só dígitos/códigos
+      final letras = RegExp(r'[a-z]').allMatches(norm).length;
+      if (letras < limpa.length * 0.45) continue;
+      final lower = limpa.toLowerCase();
+      return '${lower[0].toUpperCase()}${lower.substring(1)}';
+    }
+    return null;
   }
 
   /// Gera explicação amigável do mês a partir de números já calculados em centavos.
@@ -1050,6 +1331,8 @@ class AssistenteLocal {
         'gasolina',
         'combustivel',
         'etanol',
+        'posto',
+        'auto posto',
         'estacionamento',
         'pedagio',
         'onibus',
@@ -1060,11 +1343,13 @@ class AssistenteLocal {
       [
         'mercado',
         'supermercado',
+        'atacadao',
         'padaria',
         'almoco',
         'jantar',
         'cafe',
         'lanche',
+        'lanchonete',
         'restaurante',
         'ifood',
         'pizza',
@@ -1074,6 +1359,7 @@ class AssistenteLocal {
       ],
       [
         'farmacia',
+        'drogaria',
         'remedio',
         'medico',
         'consulta',

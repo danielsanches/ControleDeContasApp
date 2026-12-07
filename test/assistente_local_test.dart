@@ -1,12 +1,21 @@
 import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/capacidade_dispositivo.dart';
+import 'package:contas_simples/data/leitor_comprovante.dart';
 import 'package:contas_simples/data/motor_ia_local.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _LeitorFalso implements LeitorComprovante {
+  @override
+  bool get suportado => true;
+
+  @override
+  Future<String?> lerTexto(OrigemImagemComprovante origem) async => null;
+}
 
 class _DetectorFalso extends DetectorCapacidade {
   _DetectorFalso(this.resultado);
@@ -454,6 +463,100 @@ void main() {
         isFalse,
       );
       expect(analise.explicacao, contains('categorias principais'));
+    });
+  });
+
+  group('Leitura de cupom/comprovante (OCR: a vista vs parcelado)', () {
+    test('identifica compra parcelada no cartao de credito com estabelecimento e data', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final assistente = AssistenteLocal(
+        repo,
+        leitorComprovante: _LeitorFalso(),
+      );
+      await assistente.carregar();
+      expect(assistente.leituraCupomDisponivel, isTrue);
+
+      await assistente.definirLeituraCupomAtiva(false);
+      expect(assistente.leituraCupomDisponivel, isFalse);
+
+      const cupomParcelado = '''
+DANFE NFC-E
+CNPJ: 12.345.678/0001-99
+DROGARIA SAO PAULO
+RUA DAS FLORES 123
+DATA EMISSAO: 07/12/2026 14:22
+SUBTOTAL R\$ 240,00
+VALOR A PAGAR R\$ 240,00
+FORMA DE PAGAMENTO:
+CARTAO DE CREDITO PARCELADO 3X
+''';
+
+      final res = await assistente.interpretarTextoComprovante(
+        cupomParcelado,
+        hoje: DateTime(2026, 12, 7),
+        categorias: [
+          Categoria(
+            id: 5,
+            nome: 'Saúde',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-heart-pulse',
+            cor: '#ee7674',
+          ),
+        ],
+        contas: [Conta(id: 1, nome: 'Conta Corrente')],
+        cartoes: [Cartao(id: 9, nome: 'Nubank')],
+      );
+
+      expect(res.modalidade, ModalidadePagamentoCupom.parcelado);
+      expect(res.rascunho.parcelas, 3);
+      expect(res.rascunho.valorCentavos, 24000);
+      expect(res.rascunho.data, DateTime(2026, 12, 7));
+      expect(res.rascunho.origemChave, 'cartao:9');
+      expect(res.rascunho.categoriaId, 5);
+      expect(res.rascunho.descricao, 'Drogaria sao paulo');
+    });
+
+    test('identifica compra paga a vista no debito/pix usando conta', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+
+      final assistente = AssistenteLocal(
+        repo,
+        leitorComprovante: _LeitorFalso(),
+      );
+
+      const cupomAVista = '''
+CUPOM FISCAL ELETRONICO
+SUPERMERCADO BOM PRECO
+06/12/2026
+TOTAL R\$ 158,90
+CARTAO DE DEBITO A VISTA
+''';
+
+      final res = await assistente.interpretarTextoComprovante(
+        cupomAVista,
+        hoje: DateTime(2026, 12, 7),
+        categorias: [
+          Categoria(
+            id: 8,
+            nome: 'Alimentação',
+            tipo: TipoCategoria.despesa,
+            icone: 'bi-cart3',
+            cor: '#74bc8c',
+          ),
+        ],
+        contas: [Conta(id: 1, nome: 'Conta Corrente')],
+        cartoes: [Cartao(id: 9, nome: 'Nubank')],
+      );
+
+      expect(res.modalidade, ModalidadePagamentoCupom.aVista);
+      expect(res.rascunho.parcelas, isNull);
+      expect(res.rascunho.valorCentavos, 15890);
+      expect(res.rascunho.data, DateTime(2026, 12, 6));
+      expect(res.rascunho.origemChave, 'conta:1');
+      expect(res.rascunho.categoriaId, 8);
     });
   });
 }

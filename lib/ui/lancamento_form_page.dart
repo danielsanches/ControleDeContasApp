@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/leitor_comprovante.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../viewmodel/lancamento_form_viewmodel.dart';
@@ -30,6 +31,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
   final _observacao = TextEditingController();
   final _parcelas = TextEditingController();
   var _mostrarTextoRapido = false;
+  var _lendoCupom = false;
 
   late final LancamentoFormViewModel _vm;
   late final bool _ownsVm;
@@ -59,6 +61,62 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     _parcelas.dispose();
     if (_ownsVm) _vm.dispose();
     super.dispose();
+  }
+
+  Future<void> _lerCupom() async {
+    if (_lendoCupom) return;
+    final origem = await showModalBottomSheet<OrigemImagemComprovante>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Tirar foto do cupom'),
+              subtitle: const Text('Lê valor, data e se foi à vista ou parcelado'),
+              onTap: () => Navigator.pop(c, OrigemImagemComprovante.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Escolher da galeria'),
+              subtitle: const Text('Ideal para print de Pix ou comprovante'),
+              onTap: () => Navigator.pop(c, OrigemImagemComprovante.galeria),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (origem == null || !mounted) return;
+
+    setState(() => _lendoCupom = true);
+    try {
+      final res = await _vm.lerComprovante(origem);
+      if (!mounted) return;
+      if (res == null || !res.rascunho.temAlgoUtil) {
+        mostrarMensagem(
+          context,
+          'Não consegui ler os dados desse cupom. Tente uma foto mais nítida.',
+        );
+        return;
+      }
+      final r = res.rascunho;
+      if (r.descricao != null) _descricao.text = r.descricao!;
+      if (r.valorCentavos != null && r.valorCentavos! > 0) {
+        _valor.text = textoMoedaDe(r.valorCentavos!);
+      }
+      _parcelas.text = r.parcelas != null ? '${r.parcelas}' : '';
+      if (_descricao.text.trim().length >= 3) {
+        _vm.atualizarSugestao(_descricao.text);
+      }
+      mostrarMensagem(
+        context,
+        'Cupom lido: ${res.resumoPagamento}. Confira antes de salvar.',
+      );
+    } finally {
+      if (mounted) setState(() => _lendoCupom = false);
+    }
   }
 
   Future<void> _aplicarTextoRapido() async {
@@ -168,6 +226,18 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
           appBar: AppBar(
             title: Text(_vm.titulo),
             actions: [
+              if (!_vm.edicao && _vm.leituraCupomDisponivel)
+                IconButton(
+                  onPressed: _lendoCupom ? null : _lerCupom,
+                  tooltip: 'Ler cupom ou comprovante',
+                  icon: _lendoCupom
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.document_scanner_outlined),
+                ),
               if (!_vm.edicao && _vm.assistenteAtivo)
                 IconButton(
                   onPressed: () => setState(
