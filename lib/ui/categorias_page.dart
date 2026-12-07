@@ -370,6 +370,13 @@ class _AjudaCategoriasSheetState extends State<_AjudaCategoriasSheet> {
                                   color: context.corReceita,
                                 )
                               : FilledButton.tonal(
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 36),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                  ),
                                   onPressed: () => _criar(s),
                                   child: const Text('Adicionar'),
                                 ),

@@ -97,21 +97,28 @@ class Tema {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
           shape: forma14,
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
           shape: forma14,
-          side: BorderSide(color: borda),
+          side: BorderSide(color: esquema.primary.withValues(alpha: 0.45)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(shape: forma14),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          shape: forma14,
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+        ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(

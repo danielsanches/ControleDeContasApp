@@ -412,13 +412,10 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                       const SizedBox(height: 24),
                       FilledButton(
                         onPressed: _vm.salvando ? null : () => _salvar(),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Text('Salvar'),
-                        ),
+                        child: const Text('Salvar'),
                       ),
                       if (!_vm.edicao) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
                         OutlinedButton(
                           onPressed: _vm.salvando
                               ? null
@@ -426,6 +423,7 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                           child: const Text('Salvar e criar outra'),
                         ),
                       ],
+                      const SizedBox(height: 16),
                     ],
                   ),
                 ),

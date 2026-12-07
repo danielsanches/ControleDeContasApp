@@ -151,3 +151,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `lib/ui/cartoes_page.dart`: botão `✨` na `AppBar` abre explicação de fechamento/vencimento em `BottomSheet`, e o diálogo Novo/Editar cartão exibe prévia instantânea ao preencher "Fecha dia" e "Vence dia".
 - `lib/ui/categorias_page.dart`: botão `✨` na `AppBar` abre análise e sugestões com criação em 1 toque (`Adicionar`).
 - Validado: `flutter analyze` limpo e `flutter test` com 84/84 testes passando (2 novos em `test/assistente_local_test.dart`). Pendente: regerar APK se o usuário quiser incluir estas telas no pacote de teste; não commitado.
+
+## 2026-12-07 — Harmonia visual dos botões nas telas de cadastro
+- `lib/ui/tema.dart`: padronizados `filledButtonTheme`, `outlinedButtonTheme` e `textButtonTheme` com `minimumSize: Size(0, 48)`, `padding` uniforme (`vertical: 12`), mesma tipografia (`15`, `w600`) e borda do `OutlinedButton` em `esquema.primary.withValues(alpha: 0.45)` para contraste harmônico com o botão primário.
+- `lib/ui/lancamento_form_page.dart`: removido o `Padding(vertical: 12)` duplicado dentro do `FilledButton` ("Salvar") que dobrava a altura em relação a "Salvar e criar outra", ajustado o espaço entre eles para `12` e adicionado respiro inferior (`16`). Em `lib/ui/categorias_page.dart`, ajustado o `FilledButton.tonal` ("Adicionar") do bottom sheet para altura compacta (`36`).
+- Validado: `flutter analyze` limpo e `flutter test` com 85/85 testes passando (1 teste novo de geometria dos botões em `test/lancamento_form_test.dart`). Pendente: conferência visual em aparelho/navegador; não commitado.

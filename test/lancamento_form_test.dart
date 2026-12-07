@@ -3,6 +3,7 @@ import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/models.dart';
 import 'package:contas_simples/ui/componentes.dart';
 import 'package:contas_simples/ui/lancamento_form_page.dart';
+import 'package:contas_simples/ui/tema.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -161,5 +162,32 @@ void main() {
     // Selecionada no campo fechado também mantém o ícone sem erro de overflow.
     expect(find.byType(IconeCategoria), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('botoes Salvar e Salvar e criar outra tem a mesma altura', (
+    tester,
+  ) async {
+    await tester.runAsync(prepararBanco);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Tema.claro(),
+        home: const LancamentoFormPage(tipo: TipoLancamento.despesa),
+      ),
+    );
+    await esperar(tester);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    final salvarSize = tester.getSize(
+      find.widgetWithText(FilledButton, 'Salvar'),
+    );
+    final outraSize = tester.getSize(
+      find.widgetWithText(OutlinedButton, 'Salvar e criar outra'),
+    );
+
+    expect(salvarSize.height, outraSize.height);
+    expect(salvarSize.width, outraSize.width);
   });
 }
