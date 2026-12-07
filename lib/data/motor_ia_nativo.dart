@@ -12,6 +12,40 @@ import 'motor_ia_local.dart';
 /// Motor de IA local no Android usando `llamadart` (llama.cpp + GGUF quantizado).
 /// O modelo é baixado sob demanda pelo usuário e descarregado da RAM ao ficar ocioso.
 class MotorIaNativo implements MotorIaLocal {
+  /// Os parâmetros opcionais existem para testes (servidor local, pasta
+  /// temporária, hash falso); o app usa os valores padrão.
+  MotorIaNativo({
+    Uri? url,
+    int? tamanhoBytes,
+    String? sha256,
+    Future<Directory> Function()? pastaBase,
+    Future<String?> Function(File arquivo)? calcularSha256,
+    bool? plataformaSuportada,
+    Duration Function(int tentativa)? esperaEntreTentativas,
+  }) : _url = url ?? Uri.parse(InfoModeloLocal.url),
+       _tamanhoBytes = tamanhoBytes ?? InfoModeloLocal.tamanhoBytes,
+       _sha256 = sha256 ?? InfoModeloLocal.sha256,
+       _pastaBase = pastaBase ?? getApplicationSupportDirectory,
+       _calcularSha256 = calcularSha256 ?? _sha256PeloAndroid,
+       _suportado = plataformaSuportada ?? Platform.isAndroid,
+       _espera =
+           esperaEntreTentativas ?? ((n) => Duration(seconds: 3 * n));
+
+  final Uri _url;
+  final int _tamanhoBytes;
+  final String _sha256;
+  final Future<Directory> Function() _pastaBase;
+  final Future<String?> Function(File arquivo) _calcularSha256;
+  final bool _suportado;
+  final Duration Function(int tentativa) _espera;
+
+  /// Quedas de conexão são comuns em ~490 MB pelo celular: o download tenta de
+  /// novo sozinho, continuando do byte em que parou (HTTP Range).
+  static const _tentativasMax = 6;
+
+  /// Sem receber nada por esse tempo, a conexão é tratada como caída.
+  static const _semDadosMax = Duration(seconds: 45);
+
   @override
   final ValueNotifier<EstadoModeloLocal> estado = ValueNotifier(
     EstadoModeloLocal.naoBaixado,
@@ -47,8 +81,11 @@ class MotorIaNativo implements MotorIaLocal {
 
   static const _ociosidadeMaxima = Duration(minutes: 2);
 
+  static Future<String?> _sha256PeloAndroid(File arquivo) =>
+      _canal.invokeMethod<String>('sha256Arquivo', {'caminho': arquivo.path});
+
   Future<File> _arquivoModelo() async {
-    final base = await getApplicationSupportDirectory();
+    final base = await _pastaBase();
     final pasta = Directory(p.join(base.path, 'modelos_ia'));
     if (!await pasta.exists()) {
       await pasta.create(recursive: true);
@@ -58,20 +95,28 @@ class MotorIaNativo implements MotorIaLocal {
 
   @override
   Future<void> inicializar() async {
-    if (!Platform.isAndroid) {
+    if (!_suportado) {
       estado.value = EstadoModeloLocal.indisponivel;
       return;
     }
     try {
       final arquivo = await _arquivoModelo();
       final existe =
-          await arquivo.exists() &&
-          await arquivo.length() == InfoModeloLocal.tamanhoBytes;
+          await arquivo.exists() && await arquivo.length() == _tamanhoBytes;
       estado.value = existe
           ? (_engine != null
                 ? EstadoModeloLocal.carregado
                 : EstadoModeloLocal.pronto)
           : EstadoModeloLocal.naoBaixado;
+      if (!existe) {
+        // Download interrompido antes: mostra quanto já foi baixado, para
+        // o botão "Continuar download" retomar dali.
+        final parcial = File('${arquivo.path}.part');
+        if (await parcial.exists()) {
+          final feito = await parcial.length();
+          progressoDownload.value = (feito / _tamanhoBytes).clamp(0.0, 1.0);
+        }
+      }
     } catch (_) {
       estado.value = EstadoModeloLocal.naoBaixado;
     }
@@ -79,63 +124,42 @@ class MotorIaNativo implements MotorIaLocal {
 
   @override
   Future<void> baixarModelo() async {
-    if (!Platform.isAndroid) return;
+    if (!_suportado) return;
     if (estado.value == EstadoModeloLocal.baixando) return;
 
     _ultimoErro = null;
     _cancelado = false;
-    progressoDownload.value = 0;
     estado.value = EstadoModeloLocal.baixando;
 
     final destino = await _arquivoModelo();
     final parcial = File('${destino.path}.part');
-    IOSink? saida;
 
     try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
-      _clienteDownload = client;
-
-      final req = await client.getUrl(Uri.parse(InfoModeloLocal.url));
-      req.followRedirects = true;
-      req.maxRedirects = 8;
-      final resp = await req.close();
-
-      if (resp.statusCode != HttpStatus.ok) {
-        throw HttpException('Falha no download (HTTP ${resp.statusCode}).');
-      }
-
-      final total = resp.contentLength;
-      var recebidos = 0;
-      saida = parcial.openWrite();
-
-      await for (final bloco in resp) {
-        if (_cancelado) {
-          throw const _DownloadCancelado();
-        }
-        saida.add(bloco);
-        recebidos += bloco.length;
-        if (total > 0) {
-          progressoDownload.value = (recebidos / total).clamp(0.0, 1.0);
+      for (var tentativa = 1; ; tentativa++) {
+        try {
+          await _baixarRestante(parcial);
+          break;
+        } on _DownloadCancelado {
+          rethrow;
+        } catch (e) {
+          if (_cancelado) throw const _DownloadCancelado();
+          if (tentativa >= _tentativasMax || !_falhaTemporaria(e)) rethrow;
+          debugPrint('Download do modelo: tentativa $tentativa falhou (${_resumo(e)})');
+          await Future<void>.delayed(_espera(tentativa));
+          if (_cancelado) throw const _DownloadCancelado();
         }
       }
 
-      await saida.flush();
-      await saida.close();
-      saida = null;
-
-      if (recebidos != InfoModeloLocal.tamanhoBytes) {
-        throw HttpException(
-          'Download incompleto ($recebidos de ${InfoModeloLocal.tamanhoBytes} bytes).',
-        );
+      if (await parcial.length() != _tamanhoBytes) {
+        await _apagar(parcial);
+        throw const _ArquivoInvalido();
       }
-      final hash = await _canal.invokeMethod<String>('sha256Arquivo', {
-        'caminho': parcial.path,
-      });
+      final hash = await _calcularSha256(parcial);
       if (_cancelado) throw const _DownloadCancelado();
-      if (hash?.toLowerCase() != InfoModeloLocal.sha256) {
-        throw const FormatException(
-          'Arquivo baixado não confere com o modelo esperado (SHA-256).',
-        );
+      if (hash?.toLowerCase() != _sha256) {
+        // Arquivo corrompido: retomar não adianta, recomeça do zero.
+        await _apagar(parcial);
+        throw const _ArquivoInvalido();
       }
 
       if (await destino.exists()) await destino.delete();
@@ -144,32 +168,110 @@ class MotorIaNativo implements MotorIaLocal {
       progressoDownload.value = 1.0;
       estado.value = EstadoModeloLocal.pronto;
     } on _DownloadCancelado {
-      await _limparParcial(saida, parcial);
+      await _apagar(parcial);
       progressoDownload.value = 0;
       estado.value = EstadoModeloLocal.naoBaixado;
     } catch (e) {
-      await _limparParcial(saida, parcial);
-      // Cancelar fecha a conexão à força, o que chega aqui como erro de rede.
-      _ultimoErro = _cancelado ? null : 'Não foi possível baixar o modelo: $e';
-      progressoDownload.value = 0;
+      debugPrint('Download do modelo falhou: ${_resumo(e)}');
+      // Mantém o .part: "Continuar download" retoma de onde parou.
+      _ultimoErro = _mensagemDeErro(e);
       estado.value = EstadoModeloLocal.naoBaixado;
-    } finally {
-      _clienteDownload?.close(force: true);
-      _clienteDownload = null;
     }
   }
 
-  Future<void> _limparParcial(IOSink? saida, File parcial) async {
+  /// Baixa o que falta do arquivo, continuando de [parcial] quando já existe.
+  /// Segue os redirecionamentos manualmente para reenviar o cabeçalho Range
+  /// (o Hugging Face redireciona para uma CDN com URL assinada temporária).
+  Future<void> _baixarRestante(File parcial) async {
+    final inicio = await parcial.exists() ? await parcial.length() : 0;
+    if (inicio >= _tamanhoBytes) return;
+    progressoDownload.value = inicio / _tamanhoBytes;
+
+    final cliente = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    _clienteDownload = cliente;
+    IOSink? saida;
     try {
-      await saida?.close();
-    } catch (_) {}
+      var url = _url;
+      late HttpClientResponse resp;
+      for (var saltos = 0; ; saltos++) {
+        final req = await cliente.getUrl(url);
+        req.followRedirects = false;
+        if (inicio > 0) {
+          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$inicio-');
+        }
+        resp = await req.close();
+        final proximo = resp.headers.value(HttpHeaders.locationHeader);
+        if (!resp.isRedirect || proximo == null) break;
+        await resp.drain<void>();
+        if (saltos >= 8) throw const _FalhaHttp(310);
+        url = url.resolve(proximo);
+      }
+
+      var recebidos = inicio;
+      if (resp.statusCode == HttpStatus.partialContent && inicio > 0) {
+        saida = parcial.openWrite(mode: FileMode.append);
+      } else if (resp.statusCode == HttpStatus.ok) {
+        // Servidor ignorou o Range: recomeça o arquivo.
+        recebidos = 0;
+        saida = parcial.openWrite();
+      } else {
+        await resp.drain<void>().catchError((_) {});
+        throw _FalhaHttp(resp.statusCode);
+      }
+
+      await for (final bloco in resp.timeout(_semDadosMax)) {
+        if (_cancelado) throw const _DownloadCancelado();
+        saida.add(bloco);
+        recebidos += bloco.length;
+        progressoDownload.value = (recebidos / _tamanhoBytes).clamp(0.0, 1.0);
+      }
+      await saida.flush();
+    } finally {
+      try {
+        await saida?.close();
+      } catch (_) {}
+      cliente.close(force: true);
+      if (identical(_clienteDownload, cliente)) _clienteDownload = null;
+    }
+  }
+
+  /// Erro sem a URL assinada da CDN (não vai para o log).
+  static String _resumo(Object e) =>
+      e is HttpException ? 'HttpException: ${e.message}' : '$e';
+
+  static bool _falhaTemporaria(Object e) =>
+      e is SocketException ||
+      e is HttpException ||
+      e is TimeoutException ||
+      e is TlsException ||
+      (e is _FalhaHttp &&
+          (e.status >= 500 || e.status == 429 || e.status == 408));
+
+  String _mensagemDeErro(Object e) {
+    if (e is _ArquivoInvalido) {
+      return 'O arquivo baixado veio corrompido e foi descartado. '
+          'Toque em "Baixar modelo offline" para tentar de novo.';
+    }
+    if (e is _FalhaHttp) {
+      return 'O servidor do modelo recusou o download (HTTP ${e.status}). '
+          'Tente novamente mais tarde.';
+    }
+    final feito = (progressoDownload.value * 100).toStringAsFixed(0);
+    return 'A conexão caiu durante o download ($feito% baixado). '
+        'Confira a internet e toque em "Continuar download" para retomar '
+        'de onde parou.';
+  }
+
+  Future<void> _apagar(File arquivo) async {
     try {
-      if (await parcial.exists()) await parcial.delete();
+      if (await arquivo.exists()) await arquivo.delete();
     } catch (_) {}
   }
 
   @override
   void cancelarDownload() {
+    if (estado.value != EstadoModeloLocal.baixando) return;
     _cancelado = true;
     _clienteDownload?.close(force: true);
   }
@@ -194,7 +296,7 @@ class MotorIaNativo implements MotorIaLocal {
     required String prompt,
     int maxTokens = 220,
   }) async {
-    if (!Platform.isAndroid) return null;
+    if (!_suportado) return null;
     if (estado.value != EstadoModeloLocal.pronto &&
         estado.value != EstadoModeloLocal.carregado) {
       return null;
@@ -276,6 +378,21 @@ class MotorIaNativo implements MotorIaLocal {
 
 class _DownloadCancelado implements Exception {
   const _DownloadCancelado();
+}
+
+class _FalhaHttp implements Exception {
+  const _FalhaHttp(this.status);
+  final int status;
+
+  @override
+  String toString() => 'HTTP $status';
+}
+
+class _ArquivoInvalido implements Exception {
+  const _ArquivoInvalido();
+
+  @override
+  String toString() => 'tamanho ou SHA-256 do modelo não confere';
 }
 
 MotorIaLocal criarMotorIaLocal() => MotorIaNativo();

@@ -372,11 +372,12 @@ class _PainelModeloLocal extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            prog > 0
-                                ? 'Baixando modelo (${(prog * 100).toStringAsFixed(0)}%)...'
-                                : 'Conectando para download...',
-                            style: const TextStyle(fontSize: 12),
+                          Expanded(
+                            child: Text(
+                              '${prog > 0 ? 'Baixando modelo (${(prog * 100).toStringAsFixed(0)}%)...' : 'Conectando para download...'}\n'
+                              'Mantenha o app aberto até terminar.',
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                           TextButton(
                             onPressed: motor.cancelarDownload,
@@ -423,10 +424,32 @@ class _PainelModeloLocal extends StatelessWidget {
                       style: const TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: podeBaixar ? motor.baixarModelo : null,
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Baixar modelo offline'),
+                    ValueListenableBuilder<double>(
+                      valueListenable: motor.progressoDownload,
+                      builder: (context, prog, _) {
+                        // Download interrompido: retoma do ponto em que parou.
+                        final parcial = prog > 0 && prog < 1;
+                        return Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: podeBaixar ? motor.baixarModelo : null,
+                              icon: const Icon(Icons.download_rounded, size: 18),
+                              label: Text(
+                                parcial
+                                    ? 'Continuar download (${(prog * 100).toStringAsFixed(0)}%)'
+                                    : 'Baixar modelo offline',
+                              ),
+                            ),
+                            if (parcial)
+                              TextButton(
+                                onPressed: motor.removerModelo,
+                                child: const Text('Descartar'),
+                              ),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
