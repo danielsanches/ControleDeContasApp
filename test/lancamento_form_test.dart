@@ -1,9 +1,12 @@
 import 'package:contas_simples/app.dart';
+import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
+import 'package:contas_simples/data/reconhecedor_voz.dart';
 import 'package:contas_simples/models.dart';
 import 'package:contas_simples/ui/componentes.dart';
 import 'package:contas_simples/ui/lancamento_form_page.dart';
 import 'package:contas_simples/ui/tema.dart';
+import 'package:contas_simples/viewmodel/lancamento_form_viewmodel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -31,6 +34,29 @@ Future<void> prepararBanco() async {
   );
   Banco.usar(db);
   await App.iniciar();
+}
+
+class _VozFalsa implements ReconhecedorVoz {
+  _VozFalsa(this.fala);
+  final String fala;
+
+  @override
+  bool get suportado => true;
+
+  @override
+  Future<String?> ouvir({required ValueChanged<String> aoParcial}) async {
+    aoParcial(fala);
+    return fala;
+  }
+
+  @override
+  Future<void> concluir() async {}
+
+  @override
+  Future<void> cancelar() async {}
+
+  @override
+  Future<bool> baixarPacotePtBr() async => false;
 }
 
 void main() {
@@ -190,4 +216,40 @@ void main() {
     expect(salvarSize.height, outraSize.height);
     expect(salvarSize.width, outraSize.width);
   });
+
+  testWidgets('microfone preenche o formulario com o que foi falado', (
+    tester,
+  ) async {
+    await tester.runAsync(prepararBanco);
+    final assistente = AssistenteLocal(
+      app.repo,
+      reconhecedorVoz: _VozFalsa('Mercado 85 vírgula 50 ontem'),
+    );
+    await tester.runAsync(assistente.carregar);
+    final vm = LancamentoFormViewModel(
+      tipo: TipoLancamento.despesa,
+      assistente: assistente,
+      agora: () => DateTime(2026, 12, 7, 10),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: LancamentoFormPage(viewModel: vm)),
+    );
+    await esperar(tester);
+
+    await tester.tap(find.byTooltip('Lançar por voz'));
+    await esperar(tester);
+
+    final descricao = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Descrição'),
+    );
+    final valor = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Valor'),
+    );
+    expect(descricao.controller!.text, 'Mercado');
+    expect(valor.controller!.text, contains('85,50'));
+    expect(vm.data, DateTime(2026, 12, 6));
+    expect(find.textContaining('Confira antes de salvar'), findsOneWidget);
+  });
 }
+

@@ -289,6 +289,43 @@ class _SeletorAssistente extends StatelessWidget {
         ),
         const Divider(indent: 70),
         ValueListenableBuilder<bool>(
+          valueListenable: assistente.entradaVozAtiva,
+          builder: (context, ativoVoz, _) {
+            final suportado = assistente.reconhecedorVoz.suportado;
+            return SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 4,
+              ),
+              secondary: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF09A6E).withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(
+                  Icons.mic_none_rounded,
+                  color: Color(0xFFE07B4C),
+                ),
+              ),
+              title: const Text(
+                'Lançamento por voz',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                suportado
+                    ? 'Fale, por exemplo, "mercado 85 reais ontem no Nubank" (reconhecimento só no aparelho)'
+                    : 'Disponível apenas no Android',
+                style: const TextStyle(fontSize: 12),
+              ),
+              value: suportado && ativoVoz,
+              onChanged: suportado ? assistente.definirEntradaVozAtiva : null,
+            );
+          },
+        ),
+        const Divider(indent: 70),
+        ValueListenableBuilder<bool>(
           valueListenable: assistente.modeloLocalAtivo,
           builder: (context, ativo, _) => Column(
             children: [

@@ -9,6 +9,7 @@ import 'leitor_comprovante.dart';
 import 'leitor_comprovante_plataforma.dart';
 import 'motor_ia_local.dart';
 import 'motor_ia_plataforma.dart';
+import 'reconhecedor_voz.dart';
 import 'repositorio.dart';
 
 /// Campos extraídos de uma frase curta digitada pelo usuário (nunca salvo sem confirmação).
@@ -142,24 +143,31 @@ class AssistenteLocal {
     DetectorCapacidade? detector,
     MotorIaLocal? motor,
     LeitorComprovante? leitorComprovante,
+    ReconhecedorVoz? reconhecedorVoz,
   }) : _detector = detector ?? DetectorCapacidade(),
        _motor = motor ?? criarMotorIaLocal(),
-       _leitorComprovante = leitorComprovante ?? criarLeitorComprovante();
+       _leitorComprovante = leitorComprovante ?? criarLeitorComprovante(),
+       _reconhecedorVoz = reconhecedorVoz ?? criarReconhecedorVoz();
 
   static const _chaveAtivo = 'assistente_ativo';
   static const _chaveModeloLocal = 'assistente_modelo_local';
   static const _chaveLeituraCupom = 'assistente_leitura_cupom';
+  static const _chaveVoz = 'assistente_voz';
 
   final Repositorio _repo;
   final DetectorCapacidade _detector;
   final MotorIaLocal _motor;
   final LeitorComprovante _leitorComprovante;
+  final ReconhecedorVoz _reconhecedorVoz;
 
   /// Camada 1 (dicas discretas, sugestão por histórico e entrada rápida).
   final ValueNotifier<bool> ativo = ValueNotifier(true);
 
   /// Leitura de cupom/comprovante via OCR offline (Android).
   final ValueNotifier<bool> leituraCupomAtiva = ValueNotifier(false);
+
+  /// Lançamento por voz (reconhecedor do Android só no aparelho).
+  final ValueNotifier<bool> entradaVozAtiva = ValueNotifier(false);
 
   /// Camada 2 (SLM local): sempre false em aparelhos com < 4 GB de RAM / não elegíveis.
   final ValueNotifier<bool> modeloLocalAtivo = ValueNotifier(false);
@@ -168,6 +176,10 @@ class AssistenteLocal {
   CapacidadeDispositivo get capacidade => _capacidade;
   MotorIaLocal get motor => _motor;
   LeitorComprovante get leitorComprovante => _leitorComprovante;
+  ReconhecedorVoz get reconhecedorVoz => _reconhecedorVoz;
+
+  bool get entradaVozDisponivel =>
+      _reconhecedorVoz.suportado && entradaVozAtiva.value;
 
   bool get leituraCupomDisponivel =>
       _leitorComprovante.suportado && leituraCupomAtiva.value;
@@ -188,6 +200,13 @@ class AssistenteLocal {
       leituraCupomAtiva.value = salvoCupom != '0';
     } else {
       leituraCupomAtiva.value = false;
+    }
+
+    if (_reconhecedorVoz.suportado) {
+      final salvoVoz = await _repo.obterPreferencia(_chaveVoz);
+      entradaVozAtiva.value = salvoVoz != '0';
+    } else {
+      entradaVozAtiva.value = false;
     }
 
     if (!_capacidade.suportaModeloLocal) {
@@ -211,6 +230,15 @@ class AssistenteLocal {
     }
     leituraCupomAtiva.value = valor;
     await _repo.salvarPreferencia(_chaveLeituraCupom, valor ? '1' : '0');
+  }
+
+  Future<void> definirEntradaVozAtiva(bool valor) async {
+    if (valor && !_reconhecedorVoz.suportado) {
+      entradaVozAtiva.value = false;
+      return;
+    }
+    entradaVozAtiva.value = valor;
+    await _repo.salvarPreferencia(_chaveVoz, valor ? '1' : '0');
   }
 
   Future<void> definirModeloLocalAtivo(bool valor) async {
@@ -1145,6 +1173,52 @@ class AssistenteLocal {
   }
 
   // ---------- Parser rápido em pt-BR ----------
+
+  /// Ajusta o texto do reconhecedor de voz para o parser rápido: números
+  /// falados por extenso em parcelas, "vírgula" e centavos, gírias de valor.
+  static String normalizarTextoFalado(String fala) {
+    const numeros = {
+      'duas': 2, 'dois': 2, 'tres': 3, 'três': 3, 'quatro': 4, 'cinco': 5,
+      'seis': 6, 'sete': 7, 'oito': 8, 'nove': 9, 'dez': 10, 'onze': 11,
+      'doze': 12, 'dezoito': 18, 'vinte e quatro': 24,
+    };
+    var t = fala.trim();
+    // "85 vírgula 50" / "85 reais e 50 centavos" / "85 e 50 centavos"
+    t = t.replaceAllMapped(
+      RegExp(r'(\d+)\s+v[ií]rgula\s+(\d{1,2})\b', caseSensitive: false),
+      (m) => '${m[1]},${m[2]!.padRight(2, '0')}',
+    );
+    t = t.replaceAllMapped(
+      RegExp(
+        r'(\d+)\s+(?:reais?\s+)?e\s+(\d{1,2})\s+centavos?\b',
+        caseSensitive: false,
+      ),
+      (m) => '${m[1]},${m[2]!.padLeft(2, '0')} reais',
+    );
+    // Jeito comum de falar valor: "85 e 50" = 85,50; "1119 e 99" = 1.119,99;
+    // "10 e 5" = 10,05. Não mexe em "2 e 3 vezes/parcelas".
+    t = t.replaceAllMapped(
+      RegExp(
+        r'(\d{1,3}(?:\.\d{3})+|\d+)\s+e\s+(\d{1,2})\b(?!\s*(?:x\b|vezes|parcelas?|dias?|meses))',
+        caseSensitive: false,
+      ),
+      (m) => '${m[1]!.replaceAll('.', '')},${m[2]!.padLeft(2, '0')}',
+    );
+    // "50 conto(s)" / "1 real" -> reais
+    t = t.replaceAllMapped(
+      RegExp(r'(\d)\s+(?:contos?|real)\b', caseSensitive: false),
+      (m) => '${m[1]} reais',
+    );
+    // "em três vezes" -> "em 3 vezes"
+    t = t.replaceAllMapped(
+      RegExp(
+        '\\b(${numeros.keys.join('|')})\\s+(vezes|parcelas)\\b',
+        caseSensitive: false,
+      ),
+      (m) => '${numeros[m[1]!.toLowerCase()]} ${m[2]}',
+    );
+    return t;
+  }
 
   RascunhoLancamento interpretarTextoRapido(
     String textoOriginal, {

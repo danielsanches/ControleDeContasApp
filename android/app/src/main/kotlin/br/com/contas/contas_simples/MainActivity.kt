@@ -2,10 +2,13 @@ package br.com.contas.contas_simples
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -50,6 +53,34 @@ class MainActivity : FlutterFragmentActivity() {
                         principal.post { result.error("SHA256", e.message, null) }
                     }
                 }.start()
+            } else if (call.method == "vozNoAparelho") {
+                // Lançamento por voz só usa o reconhecedor local (Android 12+):
+                // sem ele o app não ouve, para o áudio nunca sair do aparelho.
+                result.success(
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        SpeechRecognizer.isOnDeviceRecognitionAvailable(this),
+                )
+            } else if (call.method == "baixarPacoteVozPtBr") {
+                // Pede ao Android o pacote de idioma pt-BR do reconhecedor local
+                // (Android 13+). O download é feito e mostrado pelo próprio sistema.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+                ) {
+                    result.success(false)
+                    return@setMethodCallHandler
+                }
+                val reconhecedor = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                }
+                try {
+                    reconhecedor.triggerModelDownload(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                } finally {
+                    reconhecedor.destroy()
+                }
             } else {
                 result.notImplemented()
             }

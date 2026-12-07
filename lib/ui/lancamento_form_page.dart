@@ -7,6 +7,7 @@ import '../data/repositorio.dart';
 import '../models.dart';
 import '../viewmodel/lancamento_form_viewmodel.dart';
 import 'componentes.dart';
+import 'painel_voz.dart';
 import 'util.dart';
 
 class LancamentoFormPage extends StatefulWidget {
@@ -138,6 +139,18 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
     }
   }
 
+  /// Ouve o lançamento falado e preenche os campos como o preenchimento
+  /// rápido (nada é salvo sem a pessoa tocar em Salvar).
+  Future<void> _lancarPorVoz() async {
+    final fala = await ouvirLancamentoPorVoz(context, _vm.reconhecedorVoz);
+    if (fala == null || !mounted) return;
+    _textoRapido.text = AssistenteLocal.normalizarTextoFalado(fala);
+    await _aplicarTextoRapido();
+    if (mounted) {
+      mostrarMensagem(context, 'Ouvi: "$fala". Confira antes de salvar.');
+    }
+  }
+
   Future<void> _aplicarTextoRapido() async {
     final texto = _textoRapido.text.trim();
     if (texto.isEmpty) return;
@@ -256,6 +269,14 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.document_scanner_outlined),
+                ),
+              if (!_vm.edicao &&
+                  _vm.assistenteAtivo &&
+                  _vm.entradaVozDisponivel)
+                IconButton(
+                  onPressed: _lancarPorVoz,
+                  tooltip: 'Lançar por voz',
+                  icon: const Icon(Icons.mic_none_rounded),
                 ),
               if (!_vm.edicao && _vm.assistenteAtivo)
                 IconButton(

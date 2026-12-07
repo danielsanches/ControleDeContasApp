@@ -210,3 +210,13 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Mensagem curta sem URL ("A conexão caiu durante o download (N% baixado)..."); log sem a URL assinada. Painel: "Continuar download (N%)" + "Descartar" quando há parcial (inclusive após reabrir o app) e aviso "Mantenha o app aberto até terminar".
 - Construtor do motor aceita url/tamanho/sha/pasta/hash/plataforma/espera para testes. `test/motor_ia_download_test.dart` (servidor local que redireciona e derruba a conexão): retomada com Range após o redirect, parcial preservado + mensagem, SHA-256 errado descartado.
 - Validado: analyze limpo, 104/104 testes. Pendente: confirmar no aparelho. Limitação: download só roda com o app aberto (sem serviço em primeiro plano); tela apagada/Doze pode derrubar a conexão, mas agora retoma.
+
+## 2026-12-07 — Lançamento por voz (STT pt-BR)
+- Decisão do usuário: reconhecedor do Android só no aparelho (`speech_to_text ^7.5.0`), no lugar de Whisper local (whisper.cpp duplicaria o ggml do llamadart; base erra números em pt-BR, small pesa ~180–460 MB) ou Qwen3-ASR (~650–800 MB, sem mmproj llama.cpp oficial).
+- Privacidade: o plugin, com `onDevice: true`, cai em silêncio no reconhecedor comum (pode usar a nuvem) quando não há reconhecedor local. Por isso `MainActivity` expõe `vozNoAparelho` (Android 12+ e `isOnDeviceRecognitionAvailable`) e o app só ouve se for true. `baixarPacoteVozPtBr` chama `triggerModelDownload` (Android 13+).
+- `lib/data/reconhecedor_voz.dart` (`ReconhecedorVoz`/`FalhaVoz` com mensagens), `lib/ui/painel_voz.dart` (painel com texto parcial, Concluir/Cancelar, "Baixar pt-BR"), botão de microfone na AppBar do lançamento (`_lancarPorVoz` reaproveita o preenchimento rápido), chave "Lançamento por voz" em Mais > Assistente (`assistente_voz`, ligada por padrão no Android).
+- `AssistenteLocal.normalizarTextoFalado`: "85 vírgula 50", "85 e 50", "1119 e 99", "32 reais e 9 centavos", "50 conto", "em três vezes".
+- Manifesto: `RECORD_AUDIO` e `queries` de `RecognitionService` (o plugin não acrescentou Bluetooth). Política de privacidade: item sobre voz na seção 4.
+- Validado: analyze limpo, 109 testes (fala→rascunho, códigos de erro, widget do microfone com reconhecedor falso), APK release arm64 gerado. NÃO testado em aparelho: permissão do microfone, reconhecimento real pt-BR, aparelho sem pacote offline.
+- Pendência: Data Safety deve declarar uso do microfone (áudio não coletado nem compartilhado).
+

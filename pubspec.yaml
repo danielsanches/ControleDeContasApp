@@ -52,6 +52,7 @@ dependencies:
   llamadart: ^0.25.1
   google_mlkit_text_recognition: ^1.0.3
   image_picker: ^1.2.4
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:

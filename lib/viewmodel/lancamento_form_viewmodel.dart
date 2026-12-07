@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app.dart';
 import '../data/assistente_local.dart';
+import '../data/reconhecedor_voz.dart';
 import '../data/leitor_comprovante.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
@@ -84,6 +85,8 @@ class LancamentoFormViewModel extends BaseViewModel {
   bool get salvando => _salvando;
   bool get assistenteAtivo => _assistente.ativo.value;
   bool get leituraCupomDisponivel => _assistente.leituraCupomDisponivel;
+  bool get entradaVozDisponivel => _assistente.entradaVozDisponivel;
+  ReconhecedorVoz get reconhecedorVoz => _assistente.reconhecedorVoz;
   SugestaoHistorico? get sugestao => _sugestao;
 
   String get titulo => '${edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';

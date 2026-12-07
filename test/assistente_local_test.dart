@@ -3,6 +3,7 @@ import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/capacidade_dispositivo.dart';
 import 'package:contas_simples/data/leitor_comprovante.dart';
 import 'package:contas_simples/data/motor_ia_local.dart';
+import 'package:contas_simples/data/reconhecedor_voz.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
 import 'package:flutter/foundation.dart';
@@ -830,4 +831,102 @@ CARTAO DE DEBITO A VISTA
       );
     });
   });
+
+  group('Lancamento por voz: texto falado', () {
+    late Database db;
+    late AssistenteLocal assistente;
+
+    setUp(() async {
+      final aberto = await _abrirBancoEmMemoria();
+      db = aberto.$1;
+      assistente = AssistenteLocal(aberto.$2);
+    });
+    tearDown(() => db.close());
+
+    RascunhoLancamento ouvir(String fala) => assistente.interpretarTextoRapido(
+      AssistenteLocal.normalizarTextoFalado(fala),
+      tipoPadrao: TipoLancamento.despesa,
+      hoje: DateTime(2026, 12, 7),
+      categorias: const [],
+      contas: const [],
+      cartoes: [Cartao(id: 9, nome: 'Nubank')],
+    );
+
+    test('normaliza virgula, centavos, girias e parcelas por extenso', () {
+      expect(
+        AssistenteLocal.normalizarTextoFalado('mercado 85 vírgula 5'),
+        'mercado 85,50',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('farmácia 32 reais e 9 centavos'),
+        'farmácia 32,09 reais',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('50 conto de gasolina'),
+        '50 reais de gasolina',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('geladeira em Três vezes'),
+        'geladeira em 3 vezes',
+      );
+    });
+
+    test('"85 e 50" e "1119 e 99" sao reais e centavos', () {
+      expect(
+        AssistenteLocal.normalizarTextoFalado('mercado 85 e 50'),
+        'mercado 85,50',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('celular 1119 e 99 no Nubank'),
+        'celular 1119,99 no Nubank',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('celular 1.119 e 99'),
+        'celular 1119,99',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('padaria 10 e 5 reais'),
+        'padaria 10,05 reais',
+      );
+      expect(
+        AssistenteLocal.normalizarTextoFalado('tv 2000 em 2 e 3 vezes'),
+        'tv 2000 em 2 e 3 vezes',
+      );
+
+      expect(ouvir('celular 1119 e 99 no Nubank').valorCentavos, 111999);
+      expect(ouvir('Mercado 85 e 50 ontem').valorCentavos, 8550);
+    });
+
+    test('frase falada vira rascunho completo', () {
+      final r = ouvir('Mercado 85 vírgula 50 ontem no Nubank');
+      expect(r.valorCentavos, 8550);
+      expect(r.data, DateTime(2026, 12, 6));
+      expect(r.origemChave, 'cartao:9');
+      expect(r.descricao, 'Mercado');
+
+      final parcelado = ouvir('geladeira 3000 reais em doze vezes no Nubank');
+      expect(parcelado.parcelas, 12);
+      expect(parcelado.valorCentavos, 300000);
+    });
+
+    test('codigos de erro do Android viram motivos para o usuario', () {
+      expect(
+        ReconhecedorVozAndroid.motivoDoErro('error_language_unavailable'),
+        MotivoFalhaVoz.semPacotePtBr,
+      );
+      expect(
+        ReconhecedorVozAndroid.motivoDoErro('error_permission'),
+        MotivoFalhaVoz.semPermissao,
+      );
+      expect(
+        ReconhecedorVozAndroid.motivoDoErro('error_no_match'),
+        MotivoFalhaVoz.naoEntendeu,
+      );
+      expect(
+        ReconhecedorVozAndroid.motivoDoErro('error_unknown (99)'),
+        MotivoFalhaVoz.outro,
+      );
+    });
+  });
 }
+
