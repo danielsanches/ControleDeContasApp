@@ -35,7 +35,7 @@ class _CategoriasPageState extends State<CategoriasPage> {
   Future<void> _editar({Categoria? categoria, Categoria? pai}) async {
     final nome = TextEditingController(text: categoria?.nome ?? '');
     var icone = categoria?.icone ?? pai?.icone ?? 'bi-tag';
-    var cor = categoria?.cor ?? pai?.cor ?? '#6366f1';
+    var cor = categoria?.cor ?? pai?.cor ?? '#6baed6';
     final chave = GlobalKey<FormState>();
 
     final ok = await showDialog<bool>(

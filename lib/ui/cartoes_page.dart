@@ -35,7 +35,7 @@ class _CartoesPageState extends State<CartoesPage> {
 
   Future<void> _editar([Cartao? cartao]) async {
     final nome = TextEditingController(text: cartao?.nome ?? '');
-    var cor = cartao?.cor ?? '#f97316';
+    var cor = cartao?.cor ?? '#f09a6e';
     final fecha = TextEditingController(
       text: cartao?.diaFechamento?.toString() ?? '',
     );

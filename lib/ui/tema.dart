@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// Identidade visual do app: verde esmeralda, superfícies suaves e cantos arredondados.
+/// Identidade visual do app: verde menta suave, neutros leves e cantos arredondados.
 class Tema {
-  static const verdeMarca = Color(0xFF0E9F6E);
-  static const verdeEscuro = Color(0xFF065F46);
+  static const verdeMarca = Color(0xFF66B283);
+  static const verdeEscuro = Color(0xFF5AA476);
+  static const verdeClaro = Color(0xFF77C192);
+  static const verdeEscuroNoite = Color(0xFF437A58);
+  static const verdeMarcaNoite = Color(0xFF5D9B74);
 
   static const _raio = 16.0;
 
@@ -12,13 +15,35 @@ class Tema {
 
   static ThemeData _montar(Brightness brilho) {
     final escuro = brilho == Brightness.dark;
-    final esquema = ColorScheme.fromSeed(
+    final base = ColorScheme.fromSeed(
       seedColor: verdeMarca,
       brightness: brilho,
-      surface: escuro ? const Color(0xFF111A16) : Colors.white,
     );
-    final fundo = escuro ? const Color(0xFF0B120F) : const Color(0xFFF3F7F5);
-    final borda = esquema.outlineVariant.withValues(alpha: escuro ? 0.5 : 0.7);
+    final esquema = escuro
+        ? base.copyWith(
+            primary: const Color(0xFF77C091),
+            onPrimary: const Color(0xFF1A241E),
+            primaryContainer: const Color(0xFF33473C),
+            onPrimaryContainer: const Color(0xFFCDEBD8),
+            surface: const Color(0xFF2E3230),
+            onSurface: const Color(0xFFF0F3F1),
+            onSurfaceVariant: const Color(0xFFA4B0AA),
+            outlineVariant: const Color(0xFF3E4341),
+            error: const Color(0xFFE88383),
+          )
+        : base.copyWith(
+            primary: verdeMarca,
+            onPrimary: Colors.white,
+            primaryContainer: const Color(0xFFE3F3E9),
+            onPrimaryContainer: const Color(0xFF234D34),
+            surface: Colors.white,
+            onSurface: const Color(0xFF2B3530),
+            onSurfaceVariant: const Color(0xFF6E7F76),
+            outlineVariant: const Color(0xFFE2EBE5),
+            error: const Color(0xFFE07575),
+          );
+    final fundo = escuro ? const Color(0xFF232625) : const Color(0xFFF6F9F7);
+    final borda = esquema.outlineVariant;
 
     OutlineInputBorder campo(Color cor, [double largura = 1]) =>
         OutlineInputBorder(
@@ -59,7 +84,7 @@ class Tema {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: escuro ? const Color(0xFF16221C) : const Color(0xFFF8FAF9),
+        fillColor: escuro ? const Color(0xFF282C2A) : const Color(0xFFF9FBFA),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -124,7 +149,7 @@ class Tema {
         elevation: 2,
         backgroundColor: esquema.primary,
         foregroundColor: esquema.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: const CircleBorder(),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
@@ -157,11 +182,11 @@ extension CoresFinanceiras on BuildContext {
   bool get _escuro => Theme.of(this).brightness == Brightness.dark;
 
   Color get corReceita =>
-      _escuro ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+      _escuro ? const Color(0xFF77C091) : const Color(0xFF58A876);
   Color get corDespesa =>
-      _escuro ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+      _escuro ? const Color(0xFFE88383) : const Color(0xFFE07575);
   Color get corPendente =>
-      _escuro ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
+      _escuro ? const Color(0xFFE5B25C) : const Color(0xFFDCA042);
   Color get corSuave => Theme.of(this).colorScheme.onSurfaceVariant;
 }
 
@@ -181,6 +206,12 @@ class FaixaDestaque extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    final inicio = cor == null
+        ? (escuro ? Tema.verdeEscuroNoite : Tema.verdeEscuro)
+        : Color.lerp(cor, Colors.black, 0.35)!;
+    final fim = cor ?? (escuro ? Tema.verdeMarcaNoite : Tema.verdeClaro);
+
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -188,15 +219,13 @@ class FaixaDestaque extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            cor == null ? Tema.verdeEscuro : Color.lerp(cor, Colors.black, 0.4)!,
-            cor ?? Tema.verdeMarca,
-          ],
+          colors: [inicio, fim],
         ),
         boxShadow: [
           BoxShadow(
-            color: (cor ?? Tema.verdeMarca).withValues(alpha: 0.28),
-            blurRadius: 20,
+            color: (escuro ? Colors.black : (cor ?? Tema.verdeMarca))
+                .withValues(alpha: escuro ? 0.28 : 0.20),
+            blurRadius: 18,
             offset: const Offset(0, 8),
           ),
         ],

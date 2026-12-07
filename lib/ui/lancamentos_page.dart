@@ -96,13 +96,10 @@ class _LancamentosPageState extends State<LancamentosPage> {
               const SizedBox(width: 4),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
+          floatingActionButton: FloatingActionButton(
             onPressed: _novo,
-            icon: const Icon(Icons.add),
-            label: const Text(
-              'Novo',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
+            tooltip: 'Novo lançamento',
+            child: const Icon(Icons.add),
           ),
           body: dados == null
               ? const Center(child: CircularProgressIndicator())

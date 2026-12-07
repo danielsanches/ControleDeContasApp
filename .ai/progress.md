@@ -121,3 +121,11 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Criados `docs/politica-de-privacidade.html` (offline-first, LGPD, pronta para GitHub Pages com `dss.free.apps@gmail.com`) e `docs/PLAY_STORE_CHECKLIST.md`.
 - Pendente no lado do usuário: backup seguro da keystore/senhas, commit/push + ativação do GitHub Pages (`/docs`), screenshots e envio na Play Console.
 - Unificação para Play Console: substituído `applicationId` por `com.daniel.contassimples` (mantendo `namespace` Kotlin), incrementado `version` para `1.0.0+2` (`versionCode = 2`) e unificada a keystore `android/app/contassimples-upload.jks` (`SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`) para substituir o build anterior no mesmo app da loja.
+
+
+## 2026-12-07 — Novo padrão de cores (Menta Suave & Pastel) e FAB circular
+- Substituído o tema verde esmeralda/neon (`#0E9F6E` / `#4ADE80`) em `lib/ui/tema.dart` pela paleta **Menta Suave & Pastel** (inspirada na referência visual escolhida pelo usuário): verde menta suave (`#66B283` claro / `#77C091` escuro), coral suave para despesas (`#E07575` / `#E88383`), âmbar suave para pendentes (`#DCA042` / `#E5B25C`), modo claro limpo (`#F6F9F7`) e modo escuro em carvão neutro (`#232625` / `#2E3230`), com `FaixaDestaque` adaptada ao brilho e sombra discreta.
+- Atualizada a lista `coresDisponiveis` em `lib/ui/util.dart` para 16 tons pastéis alegres (mantendo compatibilidade com cores hex já salvas no banco) e os defaults de novos cartões/categorias em `cartoes_page.dart` e `categorias_page.dart`.
+- Alterado `floatingActionButtonTheme` para `CircleBorder` e trocado o botão `+ Novo` em `lib/ui/lancamentos_page.dart` para `FloatingActionButton` circular apenas com ícone `+` (alinhado com as demais telas).
+- Validado: `flutter analyze` sem issues e `flutter test` com 74 testes passando. Pendente: validação visual em aparelho real; não commitado.
+- Build de publicação `1.0.1+3` (`versionCode = 3`): gerado `build/app/outputs/bundle/release/app-release.aab` (`59,37 MB`) e validada assinatura com `jarsigner -verify` (`jar verified.`) e `keytool -printcert` (`SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`).

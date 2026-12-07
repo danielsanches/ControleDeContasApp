@@ -35,22 +35,22 @@ String hexDe(Color c) =>
     '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
 const coresDisponiveis = [
-  '#ec4899',
-  '#f43f5e',
-  '#ef4444',
-  '#f97316',
-  '#eab308',
-  '#84cc16',
-  '#22c55e',
-  '#14b8a6',
-  '#06b6d4',
-  '#3b82f6',
-  '#1e40af',
-  '#6366f1',
-  '#7c3aed',
-  '#8b5cf6',
-  '#a855f7',
-  '#64748b',
+  '#f082ac',
+  '#ee7674',
+  '#e07575',
+  '#f09a6e',
+  '#e3a03b',
+  '#d8c055',
+  '#74bc8c',
+  '#58a876',
+  '#63b7af',
+  '#6baed6',
+  '#5d8ec2',
+  '#8789d4',
+  '#a689ce',
+  '#c288c9',
+  '#8d99ae',
+  '#7a869a',
 ];
 
 const _icones = <String, IconData>{
