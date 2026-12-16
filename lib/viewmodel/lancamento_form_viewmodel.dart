@@ -73,6 +73,9 @@ class LancamentoFormViewModel extends BaseViewModel {
   bool _salvando = false;
 
   bool get edicao => existente != null;
+  bool get ehParcela =>
+      existente != null &&
+      (existente!.parcela != null || (existente!.parcelas ?? 1) > 1);
   TipoLancamento get tipo => _tipo;
   DateTime get data => _data;
   bool get confirmado => _confirmado;
@@ -152,7 +155,7 @@ class LancamentoFormViewModel extends BaseViewModel {
 
     if (e != null) {
       _confirmado = e.confirmado;
-      _fixa = e.despesaFixa;
+      _fixa = ehParcela ? false : e.despesaFixa;
       _categoriaId = e.categoriaId;
       _origem = e.cartaoId != null
           ? 'cartao:${e.cartaoId}'
@@ -205,6 +208,7 @@ class LancamentoFormViewModel extends BaseViewModel {
   }
 
   void definirFixa(bool valor) {
+    if (ehParcela && valor) return;
     _fixa = valor;
     if (valor) _parcelado = false;
     notificar();
@@ -372,7 +376,7 @@ class LancamentoFormViewModel extends BaseViewModel {
       ..categoriaId = _categoriaId
       ..observacao = obs.isEmpty ? null : obs
       ..confirmado = _confirmado
-      ..despesaFixa = _fixa
+      ..despesaFixa = ehParcela ? false : _fixa
       ..parcelas = edicao
           ? existente!.parcelas
           : ((_parcelado && !_fixa) ? parcelas : null);

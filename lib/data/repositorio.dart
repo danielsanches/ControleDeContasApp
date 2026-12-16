@@ -369,7 +369,9 @@ class Repositorio {
   Future<ResumoMensal> _calcularResumo(DateTime ini, DateTime fim) async {
     final ant = await db.rawQuery(
       '''
-      SELECT COALESCE(SUM(CASE tipo WHEN 2 THEN valor WHEN 1 THEN -valor ELSE 0 END), 0) AS s
+      SELECT
+        COALESCE(SUM(CASE WHEN confirmado = 1 THEN CASE tipo WHEN 2 THEN valor WHEN 1 THEN -valor ELSE 0 END ELSE 0 END), 0) AS realizado,
+        COALESCE(SUM(CASE tipo WHEN 2 THEN valor WHEN 1 THEN -valor ELSE 0 END), 0) AS previsto
       FROM lancamentos WHERE COALESCE(fatura, data) < ?''',
       [_iso(ini)],
     );
@@ -390,7 +392,8 @@ class Repositorio {
         .fold(0, (a, e) => a + (e['total'] as int));
 
     return ResumoMensal(
-      saldoAnterior: ant.first['s'] as int,
+      saldoAnterior: ant.first['realizado'] as int,
+      saldoAnteriorPrevisto: ant.first['previsto'] as int,
       receitaRealizada: soma(TipoLancamento.receita, apenasConfirmados: true),
       receitaPrevista: soma(TipoLancamento.receita, apenasConfirmados: false),
       despesaRealizada: soma(TipoLancamento.despesa, apenasConfirmados: true),
@@ -513,6 +516,10 @@ class Repositorio {
     final deslocamento = _indiceMes(novo.data) - _indiceMes(antigo.data);
     final mudouOrigem =
         novo.contaId != antigo.contaId || novo.cartaoId != antigo.cartaoId;
+    final cartaoNovo = novo.cartaoId == null ? null : cartoes[novo.cartaoId];
+    final faturaBaseNovo = (mudouData || mudouOrigem) && cartaoNovo != null
+        ? faturaDe(cartaoNovo, novo.data)
+        : null;
 
     for (final o in seguintes) {
       if (novo.descricao != antigo.descricao) o.descricao = novo.descricao;
@@ -532,7 +539,14 @@ class Repositorio {
         o.data = _dataNoMes(_indiceMes(o.data) + deslocamento, novo.data.day);
       }
       _normalizarPagamento(o);
-      if (mudouData || mudouOrigem) _definirFatura(o, cartoes);
+      if (mudouData || mudouOrigem) {
+        if (cartaoNovo != null && faturaBaseNovo != null) {
+          final meses = _indiceMes(o.data) - _indiceMes(novo.data);
+          o.fatura = faturaDeslocada(cartaoNovo, faturaBaseNovo, meses);
+        } else {
+          o.fatura = null;
+        }
+      }
       await txn.update(
         'lancamentos',
         o.paraMapa(),
@@ -576,23 +590,28 @@ class Repositorio {
     bool proximos = false,
   }) async {
     await db.transaction((txn) async {
-      if (proximos && model.id != null) {
-        final r = await txn.query(
+      final cartoes = await _cartoesPorId(txn);
+      if (model.id != null) {
+        final antigo = await txn.query(
           'lancamentos',
           where: 'id = ?',
           whereArgs: [model.id],
         );
-        if (r.isNotEmpty) {
-          await _aplicarNosProximos(
-            txn,
-            Lancamento.deMapa(r.first),
-            _normalizarPagamento(model.copiar()),
+        final anterior = antigo.isEmpty ? null : Lancamento.deMapa(antigo.first);
+        final atual = _normalizarPagamento(model.copiar());
+        final ehParcela =
+            (anterior != null &&
+                (anterior.parcela != null || (anterior.parcelas ?? 1) > 1)) ||
+            atual.parcela != null ||
+            (atual.parcelas ?? 1) > 1;
+        if (ehParcela && atual.despesaFixa) {
+          throw RegraNegocioException(
+            'Lançamento parcelado não pode ser marcado como fixo.',
           );
         }
-      }
-      final cartoes = await _cartoesPorId(txn);
-      if (model.id != null) {
-        final atual = _normalizarPagamento(model.copiar());
+        if (proximos && anterior != null) {
+          await _aplicarNosProximos(txn, anterior, atual);
+        }
         // Virou fixo: série própria. Deixou de ser fixo (e não é parcela): sai.
         if (atual.despesaFixa && atual.serie == null) {
           atual.serie = await _novaSerie(txn);
@@ -600,12 +619,6 @@ class Repositorio {
           atual.serie = null;
         }
         // Mesmo cartão e mesma data: mantém a fatura já gravada (ex.: importada).
-        final antigo = await txn.query(
-          'lancamentos',
-          where: 'id = ?',
-          whereArgs: [model.id],
-        );
-        final anterior = antigo.isEmpty ? null : Lancamento.deMapa(antigo.first);
         final mantem =
             anterior != null &&
             anterior.fatura != null &&
@@ -636,33 +649,50 @@ class Repositorio {
           whereArgs: [model.id],
         );
       } else if ((model.parcelas ?? 1) > 1) {
+        if (model.despesaFixa) {
+          throw RegraNegocioException(
+            'Lançamento parcelado não pode ser marcado como fixo.',
+          );
+        }
         final total = model.parcelas!;
         if (total < 2 || total > 120) {
           throw RegraNegocioException('Informe entre 2 e 120 parcelas.');
         }
         final serie = await _novaSerie(txn);
+        final base = _normalizarPagamento(model.copiar());
+        final cartao = base.cartaoId == null ? null : cartoes[base.cartaoId];
+        final faturaBase = cartao == null ? null : faturaDe(cartao, base.data);
         for (var n = 1; n <= total; n++) {
-          final l = _normalizarPagamento(model.copiar());
+          final l = base.copiar();
+          l.despesaFixa = false;
           l.parcelas = total;
           l.parcela = n;
           l.serie = serie;
           l.valor = _valorDaParcela(model.valor, n, total);
           l.data = somarMeses(model.data, n - 1);
           l.descricao = model.descricao.trim();
-          _definirFatura(l, cartoes);
+          l.confirmado = n == 1 && model.confirmado;
+          l.fatura = (cartao != null && faturaBase != null)
+              ? faturaDeslocada(cartao, faturaBase, n - 1)
+              : null;
           await txn.insert('lancamentos', l.paraMapa());
         }
       } else if (model.despesaFixa) {
         final serie = await _novaSerie(txn);
+        final base = _normalizarPagamento(model.copiar());
+        final cartao = base.cartaoId == null ? null : cartoes[base.cartaoId];
+        final faturaBase = cartao == null ? null : faturaDe(cartao, base.data);
         for (var mes = 0; mes < _mesesRecorrenciaFixa; mes++) {
-          final l = _normalizarPagamento(model.copiar());
+          final l = base.copiar();
           l.despesaFixa = true;
           l.parcelas = null;
           l.parcela = null;
           l.serie = serie;
           l.data = somarMeses(model.data, mes);
           l.confirmado = mes == 0 && model.confirmado;
-          _definirFatura(l, cartoes);
+          l.fatura = (cartao != null && faturaBase != null)
+              ? faturaDeslocada(cartao, faturaBase, mes)
+              : null;
           await txn.insert('lancamentos', l.paraMapa());
         }
       } else {
@@ -697,61 +727,94 @@ class Repositorio {
   }
 
   Future<void> garantirRecorrenciasFixasNoMes(int ano, int mes) async {
-    final ini = inicioDoMes(ano, mes);
-    final fim = DateTime(ano, mes + 1, 1);
-
-    final r = await db.query('lancamentos', where: 'despesa_fixa = 1');
-    if (r.isEmpty) return;
-
-    final alvo = _mes(ini);
-    final excluidas = {
-      for (final e in await db.query('recorrencias_excluidas'))
-        if (e['mes'] == alvo ||
-            (e['proximos'] == 1 && (e['mes'] as String).compareTo(alvo) <= 0))
-          e['serie'] as int,
-    };
-    final grupos = <int, List<Lancamento>>{};
-    for (final l in r.map(Lancamento.deMapa)) {
-      if (l.serie != null) grupos.putIfAbsent(l.serie!, () => []).add(l);
-    }
+    final alvoIndice = _indiceMes(inicioDoMes(ano, mes));
 
     await db.transaction((txn) async {
-      for (final MapEntry(key: serie, value: grupo) in grupos.entries) {
-        // Mês (ou série) excluído pelo usuário: não recria.
-        if (excluidas.contains(serie)) continue;
-        // Conta pelo mês efetivo (a fatura, quando houver), como os totais.
-        final temNoMes = grupo.any(
-          (l) => !l.dataEfetiva.isBefore(ini) && l.dataEfetiva.isBefore(fim),
-        );
-        if (temNoMes) continue;
+      final r = await txn.query(
+        'lancamentos',
+        where:
+            'despesa_fixa = 1 AND parcela IS NULL AND (parcelas IS NULL OR parcelas <= 1)',
+      );
+      if (r.isEmpty) return;
 
+      final mesesExcluidos = <int, Set<String>>{};
+      final encerramentos = <int, String>{};
+      for (final e in await txn.query('recorrencias_excluidas')) {
+        final serie = e['serie'] as int;
+        final mesExcluido = e['mes'] as String;
+        if (e['proximos'] == 1) {
+          final atual = encerramentos[serie];
+          if (atual == null || mesExcluido.compareTo(atual) < 0) {
+            encerramentos[serie] = mesExcluido;
+          }
+        } else {
+          mesesExcluidos.putIfAbsent(serie, () => <String>{}).add(mesExcluido);
+        }
+      }
+
+      final grupos = <int, List<Lancamento>>{};
+      for (final l in r.map(Lancamento.deMapa)) {
+        if (l.serie != null) grupos.putIfAbsent(l.serie!, () => []).add(l);
+      }
+      if (grupos.isEmpty) return;
+
+      final cartoes = await _cartoesPorId(txn);
+
+      for (final MapEntry(key: serie, value: grupo) in grupos.entries) {
         grupo.sort((a, b) => a.dataEfetiva.compareTo(b.dataEfetiva));
         // Datas a partir da 1ª ocorrência (mantém o dia do mês); o resto vem
         // da ocorrência mais recente (edições "este e os próximos").
         final inicio = grupo.first;
         final modelo = grupo.last;
-        final base = inicio.dataEfetiva;
-        final meses = (ini.year - base.year) * 12 + ini.month - base.month;
+        final inicioIndice = _indiceMes(inicio.dataEfetiva);
         // Recorrência só segue para a frente: nada antes do início.
-        if (meses < 0) continue;
-        final novo = Lancamento(
-          descricao: modelo.descricao,
-          valor: modelo.valor,
-          data: somarMeses(inicio.data, meses),
-          // Desloca data e fatura juntas, para o novo item cair em [ini].
-          fatura: inicio.fatura == null
-              ? null
-              : somarMeses(inicio.fatura!, meses),
-          tipo: modelo.tipo,
-          contaId: modelo.contaId,
-          cartaoId: modelo.cartaoId,
-          categoriaId: modelo.categoriaId,
-          observacao: modelo.observacao,
-          confirmado: false,
-          despesaFixa: true,
-          serie: serie,
-        );
-        await txn.insert('lancamentos', novo.paraMapa());
+        if (alvoIndice < inicioIndice) continue;
+
+        final existentes = {for (final l in grupo) _mes(l.dataEfetiva)};
+        final excluidosDaSerie = mesesExcluidos[serie];
+        final encerramento = encerramentos[serie];
+        final cartaoModelo = modelo.cartaoId == null
+            ? null
+            : cartoes[modelo.cartaoId];
+        final faturaRef = modelo.cartaoId == null
+            ? null
+            : (modelo.fatura ?? inicio.fatura);
+
+        for (var idx = inicioIndice; idx <= alvoIndice; idx++) {
+          final mesIso = _mes(DateTime(idx ~/ 12, idx % 12 + 1, 1));
+          if (encerramento != null && mesIso.compareTo(encerramento) >= 0) {
+            break;
+          }
+          if (existentes.contains(mesIso) ||
+              (excluidosDaSerie?.contains(mesIso) ?? false)) {
+            continue;
+          }
+
+          DateTime? fatura;
+          if (faturaRef != null) {
+            final deslocFatura = idx - _indiceMes(faturaRef);
+            fatura = (cartaoModelo != null && cartaoModelo.temFatura)
+                ? faturaDeslocada(cartaoModelo, faturaRef, deslocFatura)
+                : somarMeses(faturaRef, deslocFatura);
+          }
+
+          final novo = Lancamento(
+            descricao: modelo.descricao,
+            valor: modelo.valor,
+            data: somarMeses(inicio.data, idx - inicioIndice),
+            fatura: fatura,
+            tipo: modelo.tipo,
+            contaId: modelo.contaId,
+            cartaoId: modelo.cartaoId,
+            categoriaId: modelo.categoriaId,
+            observacao: modelo.observacao,
+            confirmado: false,
+            despesaFixa: true,
+            serie: serie,
+          );
+          await txn.insert('lancamentos', novo.paraMapa());
+          existentes.add(mesIso);
+        }
       }
     });
   }

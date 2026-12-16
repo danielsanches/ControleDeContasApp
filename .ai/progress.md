@@ -210,3 +210,15 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Mensagem curta sem URL ("A conexão caiu durante o download (N% baixado)..."); log sem a URL assinada. Painel: "Continuar download (N%)" + "Descartar" quando há parcial (inclusive após reabrir o app) e aviso "Mantenha o app aberto até terminar".
 - Construtor do motor aceita url/tamanho/sha/pasta/hash/plataforma/espera para testes. `test/motor_ia_download_test.dart` (servidor local que redireciona e derruba a conexão): retomada com Range após o redirect, parcial preservado + mensagem, SHA-256 errado descartado.
 - Validado: analyze limpo, 104/104 testes. Pendente: confirmar no aparelho. Limitação: download só roda com o app aberto (sem serviço em primeiro plano); tela apagada/Doze pode derrubar a conexão, mas agora retoma.
+
+## 2026-12-15 — Correção das falhas 1 a 5 (faturas, concorrência, parcelas e saldo anterior)
+- Falha 1: adicionada `faturaDeslocada` em `lib/models.dart` e aplicada na criação de parcelas/fixos, em `_aplicarNosProximos` e em `garantirRecorrenciasFixasNoMes` para manter uma única fatura por ciclo mensal mesmo após meses curtos (dias 29–31).
+- Falha 2 e 4 (recorrência): `garantirRecorrenciasFixasNoMes` passou a executar leitura, verificação de exclusões/encerramentos e inserção dentro de uma única transação SQLite, preenchendo mês a mês até o mês consultado (mantendo o saldo anterior consistente além dos 24 meses).
+- Falha 3: criação de parcelamentos passou a confirmar (`confirmado`) apenas a 1ª parcela.
+- Falha 4 (saldo anterior): `ResumoMensal` ganhou `saldoAnteriorPrevisto` (todos os lançamentos anteriores em `Previsto`; apenas confirmados em `saldoAnterior`/`Saldo atual`); saldo inicial das contas mantido fora por decisão do usuário para preservar compatibilidade com dados importados.
+- Falha 5: `LancamentoFormViewModel` e `LancamentoFormPage` ocultam/bloqueiam a opção "fixa" em parcelas, com validação defensiva em `Repositorio.salvarLancamento` e filtro em `garantirRecorrenciasFixasNoMes`.
+- Validação e pendências: testes de regressão adicionados em `test/fatura_test.dart`, `test/repositorio_test.dart` e `test/lancamento_form_test.dart`, porém `flutter analyze`/`flutter test` não puderam ser executados porque o Flutter SDK não foi encontrado nesta máquina (`D:\dev\flutter` ausente e `flutter` fora do PATH). Ficam pendentes a execução dos testes no ambiente com SDK e a correção das falhas 6 a 9.
+
+## 2026-12-16 — Regra de distribuição do APK release otimizado
+- Criado `AGENTS.md` na raiz definindo a regra permanente: ao gerar APK release otimizado (`flutter build apk --release --split-per-abi`), copiar `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` para `D:\GIt\AppServer\data\repo\contas-simples-<versao>.apk` (usando `versionName` de `pubspec.yaml`, sem `+<buildNumber>`).
+- Decisão: persistir como regra do projeto em `AGENTS.md`, sem copiar o `app-release.apk` antigo de 06/11/2026.

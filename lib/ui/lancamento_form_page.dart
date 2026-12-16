@@ -467,13 +467,14 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         value: _vm.confirmado,
                         onChanged: _vm.definirConfirmado,
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Despesa/receita fixa'),
-                        subtitle: const Text('Repete todo mês'),
-                        value: _vm.fixa,
-                        onChanged: _vm.definirFixa,
-                      ),
+                      if (!_vm.ehParcela)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Despesa/receita fixa'),
+                          subtitle: const Text('Repete todo mês'),
+                          value: _vm.fixa,
+                          onChanged: _vm.definirFixa,
+                        ),
                       if (!_vm.edicao && !_vm.fixa) ...[
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,

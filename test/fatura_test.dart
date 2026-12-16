@@ -64,6 +64,15 @@ void main() {
         DateTime(2026, 4, 5),
       );
     });
+
+    test('faturaDeslocada preserva o dia de vencimento apos meses curtos', () {
+      final fim = Cartao(nome: 'Fim', diaFechamento: 20, diaVencimento: 31);
+      final base = faturaDe(fim, DateTime(2026, 1, 10))!;
+      expect(base, DateTime(2026, 1, 31));
+      expect(faturaDeslocada(fim, base, 1), DateTime(2026, 2, 28));
+      expect(faturaDeslocada(fim, base, 2), DateTime(2026, 3, 31));
+      expect(faturaDeslocada(fim, base, 3), DateTime(2026, 4, 30));
+    });
   });
 
   group('totais pela fatura', () {
@@ -109,9 +118,10 @@ void main() {
 
       final nov = await repo.listarLancamentos(2026, 11, null);
       expect(nov.itens.map((i) => i.lancamento.descricao), ['A']);
-      // Saldo anterior de dezembro soma o que ja contou ate novembro.
+      // Saldo anterior realizado soma so pagos ate novembro; previsto inclui abertos.
       final dez = await repo.listarLancamentos(2026, 12, null);
-      expect(dez.resumo.saldoAnterior, -(3000 + 10000));
+      expect(dez.resumo.saldoAnterior, -3000);
+      expect(dez.resumo.saldoAnteriorPrevisto, -(3000 + 10000));
     });
 
     test('pagar fatura usa o mes da fatura', () async {
@@ -160,6 +170,79 @@ void main() {
       }
       final total = await repo.totaisMes(2029, 6);
       expect(total.$2, 4000); // exatamente um item no mes, sem repeticao
+    });
+
+    test('compra parcelada no dia 31 com fechamento 30 cai uma vez por fatura', () async {
+      await repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Notebook',
+          valor: 60000,
+          data: DateTime(2026, 1, 31),
+          cartaoId: bb.id,
+          parcelas: 6,
+        ),
+      );
+      final linhas = (await repo.db.query(
+        'lancamentos',
+        orderBy: 'parcela',
+      )).map(Lancamento.deMapa).toList();
+      expect(linhas.map((l) => l.fatura), [
+        DateTime(2026, 3, 10),
+        DateTime(2026, 4, 10),
+        DateTime(2026, 5, 10),
+        DateTime(2026, 6, 10),
+        DateTime(2026, 7, 10),
+        DateTime(2026, 8, 10),
+      ]);
+    });
+
+    test('fixo no dia 31 com fechamento 30 nao colide nem cria extras ao navegar', () async {
+      await repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Streaming',
+          valor: 5000,
+          data: DateTime(2026, 1, 31),
+          cartaoId: bb.id,
+          despesaFixa: true,
+        ),
+      );
+      for (var mes = 1; mes <= 12; mes++) {
+        await repo.listarLancamentos(2026, mes, null);
+      }
+      final linhas = (await repo.db.query(
+        'lancamentos',
+        orderBy: 'fatura',
+      )).map(Lancamento.deMapa).toList();
+      expect(linhas, hasLength(24));
+      expect(linhas.map((l) => l.fatura).toSet(), hasLength(24));
+    });
+
+    test('editar data para dia 31 com proximos: true mantem uma ocorrencia por fatura', () async {
+      await repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Plano',
+          valor: 8000,
+          data: DateTime(2026, 1, 10),
+          cartaoId: bb.id,
+          despesaFixa: true,
+        ),
+      );
+      final todos = (await repo.db.query(
+        'lancamentos',
+        orderBy: 'data',
+      )).map(Lancamento.deMapa).toList();
+      await repo.salvarLancamento(
+        todos.first.copiar()..data = DateTime(2026, 1, 31),
+        proximos: true,
+      );
+      final depois = (await repo.db.query(
+        'lancamentos',
+        orderBy: 'fatura',
+      )).map(Lancamento.deMapa).toList();
+      expect(depois, hasLength(24));
+      expect(depois.map((l) => l.fatura).toSet(), hasLength(24));
+      expect(depois.first.fatura, DateTime(2026, 3, 10));
+      expect(depois[1].fatura, DateTime(2026, 4, 10));
     });
 
     test('cartao sem fechamento/vencimento segue pela data da compra', () async {

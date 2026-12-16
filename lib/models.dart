@@ -295,19 +295,21 @@ class LancamentoItem {
 class ResumoMensal {
   ResumoMensal({
     this.saldoAnterior = 0,
+    int? saldoAnteriorPrevisto,
     this.receitaRealizada = 0,
     this.receitaPrevista = 0,
     this.despesaRealizada = 0,
     this.despesaPrevista = 0,
-  });
+  }) : saldoAnteriorPrevisto = saldoAnteriorPrevisto ?? saldoAnterior;
   final int saldoAnterior;
+  final int saldoAnteriorPrevisto;
   final int receitaRealizada;
   final int receitaPrevista;
   final int despesaRealizada;
   final int despesaPrevista;
 
   int get saldo => saldoAnterior + receitaRealizada - despesaRealizada;
-  int get previsto => saldoAnterior + receitaPrevista - despesaPrevista;
+  int get previsto => saldoAnteriorPrevisto + receitaPrevista - despesaPrevista;
 }
 
 class LancamentosMes {
@@ -478,6 +480,18 @@ DateTime? faturaDe(Cartao cartao, DateTime data) {
     mesVencimento.year,
     mesVencimento.month,
     vence.clamp(1, _diasNoMes(mesVencimento.year, mesVencimento.month)),
+  );
+}
+
+/// Vencimento da fatura [meses] após [faturaBase], preservando o dia de
+/// vencimento do cartão (limitado ao último dia de cada mês).
+DateTime faturaDeslocada(Cartao cartao, DateTime faturaBase, int meses) {
+  final alvo = DateTime(faturaBase.year, faturaBase.month + meses, 1);
+  final diaBase = cartao.diaVencimento ?? faturaBase.day;
+  return DateTime(
+    alvo.year,
+    alvo.month,
+    diaBase.clamp(1, _diasNoMes(alvo.year, alvo.month)),
   );
 }
 

@@ -430,4 +430,168 @@ void main() {
       throwsA(isA<RegraNegocioException>()),
     );
   });
+
+  test('garantirRecorrenciasFixasNoMes concorrente nao duplica lancamentos', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Internet',
+        valor: 10000,
+        data: DateTime(2024, 1, 10),
+        contaId: conta.id,
+        despesaFixa: true,
+      ),
+    );
+
+    // Alem dos 24 meses iniciais: 3 chamadas simultaneas criam apenas 1 item.
+    await Future.wait([
+      repo.garantirRecorrenciasFixasNoMes(2026, 3),
+      repo.garantirRecorrenciasFixasNoMes(2026, 3),
+      repo.garantirRecorrenciasFixasNoMes(2026, 3),
+    ]);
+    expect((await repo.listarLancamentos(2026, 3, null)).itens, hasLength(1));
+
+    // Avulso transformado em fixo pela edicao: 3 chamadas simultaneas no mes seguinte.
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Clube',
+        valor: 8000,
+        data: DateTime(2026, 1, 15),
+        contaId: conta.id,
+      ),
+    );
+    final avulso = (await repo.listarLancamentos(2026, 1, 'Clube'))
+        .itens
+        .single
+        .lancamento;
+    await repo.salvarLancamento(avulso.copiar()..despesaFixa = true);
+
+    await Future.wait([
+      repo.garantirRecorrenciasFixasNoMes(2026, 2),
+      repo.garantirRecorrenciasFixasNoMes(2026, 2),
+      repo.garantirRecorrenciasFixasNoMes(2026, 2),
+    ]);
+    expect((await repo.listarLancamentos(2026, 2, 'Clube')).itens, hasLength(1));
+  });
+
+  test('parcelado confirma apenas a primeira parcela quando marcado como pago', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Curso',
+        valor: 120000,
+        data: DateTime(2026, 1, 10),
+        contaId: conta.id,
+        parcelas: 12,
+        confirmado: true,
+      ),
+    );
+    final pagas = (await repo.db.query(
+      'lancamentos',
+      where: "descricao = 'Curso'",
+      orderBy: 'parcela',
+    )).map(Lancamento.deMapa).toList();
+    expect(pagas.first.confirmado, isTrue);
+    expect(pagas.skip(1).every((l) => !l.confirmado), isTrue);
+
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Livro',
+        valor: 6000,
+        data: DateTime(2026, 1, 10),
+        contaId: conta.id,
+        parcelas: 3,
+        confirmado: false,
+      ),
+    );
+    final pendentes = (await repo.db.query(
+      'lancamentos',
+      where: "descricao = 'Livro'",
+      orderBy: 'parcela',
+    )).map(Lancamento.deMapa).toList();
+    expect(pendentes.every((l) => !l.confirmado), isTrue);
+  });
+
+  test('saldo anterior separa pendentes e e consistente alem dos 24 meses', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+
+    // Despesa pendente em janeiro nao entra no saldo realizado de fevereiro, so no previsto.
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Conta pendente',
+        valor: 10000,
+        data: DateTime(2026, 1, 10),
+        contaId: conta.id,
+        confirmado: false,
+      ),
+    );
+    final fev = (await repo.listarLancamentos(2026, 2, null)).resumo;
+    expect(fev.saldoAnterior, 0);
+    expect(fev.saldo, 0);
+    expect(fev.saldoAnteriorPrevisto, -10000);
+    expect(fev.previsto, -10000);
+
+    // Fixo iniciado em 2026-01: 24 meses vao ate 2027-12.
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'Plano',
+        valor: 1000,
+        data: DateTime(2026, 1, 5),
+        contaId: conta.id,
+        despesaFixa: true,
+        confirmado: false,
+      ),
+    );
+    // Exclui 2028-01 explicitamente para garantir que o preenchimento respeita exclusoes.
+    final jan2028 = await repo.listarLancamentos(2028, 1, 'Plano');
+    await repo.excluirLancamento(jan2028.itens.single.lancamento.id!);
+
+    // Visitar 2028-03 diretamente deve preencher 2028-02 sem recriar 2028-01.
+    final marAntes = (await repo.listarLancamentos(2028, 3, null)).resumo;
+    await repo.listarLancamentos(2028, 2, null);
+    final marDepois = (await repo.listarLancamentos(2028, 3, null)).resumo;
+    expect(marAntes.saldoAnteriorPrevisto, marDepois.saldoAnteriorPrevisto);
+    expect((await repo.listarLancamentos(2028, 1, 'Plano')).itens, isEmpty);
+  });
+
+  test('lancamento parcelado nao pode ser marcado como fixo', () async {
+    final (repo, _, _) = await novo();
+    final conta = (await repo.listarContas()).first;
+
+    await expectLater(
+      repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Invalido',
+          valor: 20000,
+          data: DateTime(2026, 1, 10),
+          contaId: conta.id,
+          parcelas: 2,
+          despesaFixa: true,
+        ),
+      ),
+      throwsA(isA<RegraNegocioException>()),
+    );
+
+    await repo.salvarLancamento(
+      Lancamento(
+        descricao: 'TV',
+        valor: 30000,
+        data: DateTime(2026, 1, 10),
+        contaId: conta.id,
+        parcelas: 3,
+      ),
+    );
+    final p2 = (await repo.listarLancamentos(2026, 2, null))
+        .itens
+        .single
+        .lancamento;
+    await expectLater(
+      repo.salvarLancamento(p2.copiar()..despesaFixa = true),
+      throwsA(isA<RegraNegocioException>()),
+    );
+  });
 }

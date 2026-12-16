@@ -190,4 +190,51 @@ void main() {
     expect(salvarSize.height, outraSize.height);
     expect(salvarSize.width, outraSize.width);
   });
+
+  testWidgets('nao mostra opcao fixa ao editar parcela, mas mostra em avulso', (
+    tester,
+  ) async {
+    late Conta conta;
+    await tester.runAsync(() async {
+      await prepararBanco();
+      conta = (await app.repo.listarContas()).first;
+    });
+
+    final parcela = Lancamento(
+      id: 10,
+      descricao: 'TV',
+      valor: 10000,
+      data: DateTime(2026, 2, 10),
+      contaId: conta.id,
+      parcela: 2,
+      parcelas: 3,
+      serie: 1,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: LancamentoFormPage(existente: parcela)),
+    );
+    await esperar(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Despesa/receita fixa'), findsNothing);
+
+    final avulso = Lancamento(
+      id: 11,
+      descricao: 'Mercado',
+      valor: 5000,
+      data: DateTime(2026, 2, 10),
+      contaId: conta.id,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: LancamentoFormPage(existente: avulso)),
+    );
+    await esperar(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Despesa/receita fixa'), findsOneWidget);
+  });
 }
