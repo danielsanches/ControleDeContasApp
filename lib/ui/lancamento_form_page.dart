@@ -224,6 +224,34 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         validator: (v) =>
                             v == null ? 'Selecione uma opção' : null,
                       ),
+                      if (_vm.podeMoverFatura) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _vm.moverFatura(-1),
+                                icon: const Icon(
+                                  Icons.arrow_back_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Fatura anterior'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _vm.moverFatura(1),
+                                icon: const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Próxima fatura'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       DropdownButtonFormField<int?>(
                         key: ValueKey('categoria-${_vm.tipo.name}'),

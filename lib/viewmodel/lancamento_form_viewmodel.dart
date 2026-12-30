@@ -54,6 +54,8 @@ class LancamentoFormViewModel extends BaseViewModel {
   bool _parcelado = false;
   String? _origem;
   int? _categoriaId;
+  bool _faturaAlterada = false;
+  DateTime? _faturaManual;
 
   List<FonteLancamento> _fontes = const [];
   List<Categoria> _categorias = const [];
@@ -99,18 +101,35 @@ class LancamentoFormViewModel extends BaseViewModel {
     return null;
   }
 
+  Cartao? get cartaoSelecionado =>
+      _tipo == TipoLancamento.despesa ? acharFonte(_origem)?.cartao : null;
+
+  bool get podeMoverFatura {
+    final e = existente;
+    return edicao &&
+        _tipo == TipoLancamento.despesa &&
+        e?.cartaoId != null &&
+        cartaoSelecionado?.id == e!.cartaoId &&
+        formatarDataIso(_data) == formatarDataIso(e.data);
+  }
+
   String? get textoMesCartao {
     if (_tipo != TipoLancamento.despesa) return null;
-    final cartao = acharFonte(_origem)?.cartao;
+    final cartao = cartaoSelecionado;
     if (cartao == null) return null;
 
     final e = existente;
-    final mantemFatura =
-        e != null &&
-        e.fatura != null &&
-        e.cartaoId == cartao.id &&
-        formatarDataIso(e.data) == formatarDataIso(_data);
-    final vencimento = mantemFatura ? e.fatura : faturaDe(cartao, _data);
+    final DateTime? vencimento;
+    if (_faturaAlterada && podeMoverFatura) {
+      vencimento = _faturaManual;
+    } else {
+      final mantemFatura =
+          e != null &&
+          e.fatura != null &&
+          e.cartaoId == cartao.id &&
+          formatarDataIso(e.data) == formatarDataIso(_data);
+      vencimento = mantemFatura ? e.fatura : faturaDe(cartao, _data);
+    }
 
     if (vencimento == null) {
       return 'Será lançado em ${nomeMes(_data.month)} de ${_data.year}';
@@ -118,6 +137,16 @@ class LancamentoFormViewModel extends BaseViewModel {
     final diaMes =
         '${vencimento.day.toString().padLeft(2, '0')}/${vencimento.month.toString().padLeft(2, '0')}';
     return 'Será lançado em ${nomeMes(vencimento.month)} de ${vencimento.year} (vencimento $diaMes)';
+  }
+
+  void moverFatura(int meses) {
+    if (!podeMoverFatura || meses == 0) return;
+    final base = existente!.copiar()
+      ..data = DateTime(_data.year, _data.month, _data.day)
+      ..fatura = _faturaAlterada ? _faturaManual : existente!.fatura;
+    _faturaManual = deslocarFatura(base, cartaoSelecionado, meses);
+    _faturaAlterada = true;
+    notificar();
   }
 
   @override
@@ -166,11 +195,15 @@ class LancamentoFormViewModel extends BaseViewModel {
 
   void definirData(DateTime nova) {
     _data = nova;
+    _faturaAlterada = false;
+    _faturaManual = null;
     notificar();
   }
 
   void definirOrigem(String? chave) {
     _origem = chave;
+    _faturaAlterada = false;
+    _faturaManual = null;
     notificar();
   }
 
@@ -226,10 +259,19 @@ class LancamentoFormViewModel extends BaseViewModel {
           ? existente!.parcelas
           : ((_parcelado && !_fixa) ? parcelas : null);
 
+    final manterFaturaManual = _faturaAlterada && podeMoverFatura;
+    if (manterFaturaManual) {
+      l.fatura = _faturaManual;
+    }
+
     _salvando = true;
     notificar();
     try {
-      await _repo.salvarLancamento(l, proximos: proximos);
+      await _repo.salvarLancamento(
+        l,
+        proximos: proximos,
+        manterFaturaInformada: manterFaturaManual,
+      );
       _aoAlterarDados();
       if (criarOutra) {
         _confirmado = false;

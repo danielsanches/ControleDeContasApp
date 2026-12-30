@@ -114,6 +114,18 @@ Future<void> mostrarAcoesLancamento(
             title: const Text('Editar'),
             onTap: () => Navigator.pop(c, 'editar'),
           ),
+          if (l.cartaoId != null) ...[
+            ListTile(
+              leading: const Icon(Icons.arrow_back_rounded),
+              title: const Text('Enviar para fatura anterior'),
+              onTap: () => Navigator.pop(c, 'fatura_anterior'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.arrow_forward_rounded),
+              title: const Text('Enviar para próxima fatura'),
+              onTap: () => Navigator.pop(c, 'proxima_fatura'),
+            ),
+          ],
           ListTile(
             leading: Icon(
               l.confirmado ? Icons.undo : Icons.check_circle_outline,
@@ -142,12 +154,42 @@ Future<void> mostrarAcoesLancamento(
   switch (escolha) {
     case 'editar':
       await abrirFormulario(context, existente: l);
+    case 'fatura_anterior':
+      await _moverParaFaturaComFeedback(context, l, -1);
+    case 'proxima_fatura':
+      await _moverParaFaturaComFeedback(context, l, 1);
     case 'alternar':
       await app.repo.alternarPagamento(l.id!);
       app.notificar();
     case 'excluir':
       await excluirComConfirmacao(context, l);
   }
+}
+
+Future<void> _moverParaFaturaComFeedback(
+  BuildContext context,
+  Lancamento l,
+  int meses,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final mov = await app.repo.moverParaFatura(l.id!, meses);
+  app.notificar();
+  final dest =
+      '${nomeMes(mov.faturaEfetiva.month)} de ${mov.faturaEfetiva.year}';
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('Movido para a fatura de $dest.'),
+        action: SnackBarAction(
+          label: 'Desfazer',
+          onPressed: () async {
+            await app.repo.desfazerMovimentacaoFatura(l.id!, mov);
+            app.notificar();
+          },
+        ),
+      ),
+    );
 }
 
 /// Pede confirmação e exclui o lançamento. Se ele se repete (fixo ou

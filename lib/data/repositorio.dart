@@ -3,6 +3,20 @@ import 'package:sqflite/sqflite.dart';
 import '../models.dart';
 import 'banco.dart';
 
+class MovimentacaoFatura {
+  const MovimentacaoFatura({
+    required this.faturaEfetiva,
+    required this.faturaAnterior,
+    this.serie,
+    this.mesExcluido,
+  });
+
+  final DateTime faturaEfetiva;
+  final DateTime? faturaAnterior;
+  final int? serie;
+  final String? mesExcluido;
+}
+
 class RegraNegocioException implements Exception {
   RegraNegocioException(this.mensagem);
   final String mensagem;
@@ -496,8 +510,9 @@ class Repositorio {
   Future<void> _aplicarNosProximos(
     DatabaseExecutor txn,
     Lancamento antigo,
-    Lancamento novo,
-  ) async {
+    Lancamento novo, {
+    bool manterFaturaInformada = false,
+  }) async {
     final seguintes = await _posteriores(txn, antigo);
 
     // Deixou de ser fixo: não repete mais daqui em diante.
@@ -513,6 +528,10 @@ class Repositorio {
     final deslocamento = _indiceMes(novo.data) - _indiceMes(antigo.data);
     final mudouOrigem =
         novo.contaId != antigo.contaId || novo.cartaoId != antigo.cartaoId;
+    final deslocamentoFatura = manterFaturaInformada
+        ? _indiceMes(novo.dataEfetiva) - _indiceMes(antigo.dataEfetiva)
+        : 0;
+    final mudouFatura = deslocamentoFatura != 0;
 
     for (final o in seguintes) {
       if (novo.descricao != antigo.descricao) o.descricao = novo.descricao;
@@ -532,7 +551,11 @@ class Repositorio {
         o.data = _dataNoMes(_indiceMes(o.data) + deslocamento, novo.data.day);
       }
       _normalizarPagamento(o);
-      if (mudouData || mudouOrigem) _definirFatura(o, cartoes);
+      if (mudouData || mudouOrigem) {
+        _definirFatura(o, cartoes);
+      } else if (mudouFatura && o.cartaoId != null) {
+        o.fatura = deslocarFatura(o, cartoes[o.cartaoId], deslocamentoFatura);
+      }
       await txn.update(
         'lancamentos',
         o.paraMapa(),
@@ -543,8 +566,10 @@ class Repositorio {
 
     // Série de fixo empurrada para meses à frente: os meses que ficaram
     // vazios (além do de origem, tratado ao gravar este item) não voltam.
-    if (antigo.despesaFixa && deslocamento > 1) {
-      for (var k = 1; k < deslocamento; k++) {
+    final deslocamentoEfetivo =
+        mudouFatura ? deslocamentoFatura : deslocamento;
+    if (antigo.despesaFixa && deslocamentoEfetivo > 1) {
+      for (var k = 1; k < deslocamentoEfetivo; k++) {
         await _registrarExclusao(
           txn,
           antigo,
@@ -574,6 +599,7 @@ class Repositorio {
   Future<void> salvarLancamento(
     Lancamento model, {
     bool proximos = false,
+    bool manterFaturaInformada = false,
   }) async {
     await db.transaction((txn) async {
       if (proximos && model.id != null) {
@@ -587,6 +613,7 @@ class Repositorio {
             txn,
             Lancamento.deMapa(r.first),
             _normalizarPagamento(model.copiar()),
+            manterFaturaInformada: manterFaturaInformada,
           );
         }
       }
@@ -606,15 +633,17 @@ class Repositorio {
           whereArgs: [model.id],
         );
         final anterior = antigo.isEmpty ? null : Lancamento.deMapa(antigo.first);
-        final mantem =
-            anterior != null &&
-            anterior.fatura != null &&
-            anterior.cartaoId == atual.cartaoId &&
-            formatarDataIso(anterior.data) == formatarDataIso(atual.data);
-        if (mantem) {
-          atual.fatura = anterior.fatura;
-        } else {
-          _definirFatura(atual, cartoes);
+        if (!manterFaturaInformada) {
+          final mantem =
+              anterior != null &&
+              anterior.fatura != null &&
+              anterior.cartaoId == atual.cartaoId &&
+              formatarDataIso(anterior.data) == formatarDataIso(atual.data);
+          if (mantem) {
+            atual.fatura = anterior.fatura;
+          } else {
+            _definirFatura(atual, cartoes);
+          }
         }
         // Fixo que saiu da série ou mudou de mês: o mês de origem não deve
         // ser recriado pela série.
@@ -811,6 +840,93 @@ class Repositorio {
           {'confirmado': 0},
           where: 'id = ?',
           whereArgs: [id],
+        );
+      }
+    });
+  }
+
+  /// Move uma compra de cartão para a próxima fatura (+1) ou anterior (-1),
+  /// preservando a data da compra. Para despesas fixas, registra o mês de
+  /// origem como excluído para evitar duplicação ao revisitar o mês.
+  Future<MovimentacaoFatura> moverParaFatura(int id, int meses) async {
+    if (meses == 0) {
+      throw RegraNegocioException('Deslocamento de fatura inválido.');
+    }
+    return db.transaction((txn) async {
+      final r = await txn.query(
+        'lancamentos',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (r.isEmpty) {
+        throw RegraNegocioException('Lançamento não encontrado.');
+      }
+      final l = Lancamento.deMapa(r.first);
+      if (l.cartaoId == null) {
+        throw RegraNegocioException(
+          'Apenas despesas no cartão podem ser movidas entre faturas.',
+        );
+      }
+
+      final cartoes = await _cartoesPorId(txn);
+      final novaFatura = deslocarFatura(l, cartoes[l.cartaoId], meses);
+      final faturaAnterior = l.fatura;
+      final mesOrigem = _mes(l.dataEfetiva);
+      final mesDestino = _mes(novaFatura ?? l.data);
+
+      String? mesExcluido;
+      if (l.despesaFixa && l.serie != null && mesDestino != mesOrigem) {
+        final jaExcluido = await txn.query(
+          'recorrencias_excluidas',
+          where: 'serie = ? AND mes = ? AND proximos = 0',
+          whereArgs: [l.serie, mesOrigem],
+          limit: 1,
+        );
+        if (jaExcluido.isEmpty) {
+          await _registrarExclusao(
+            txn,
+            l,
+            l.dataEfetiva,
+            proximos: false,
+          );
+          mesExcluido = mesOrigem;
+        }
+      }
+
+      await txn.update(
+        'lancamentos',
+        {'fatura': novaFatura == null ? null : _iso(novaFatura)},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+
+      return MovimentacaoFatura(
+        faturaEfetiva: novaFatura ?? l.data,
+        faturaAnterior: faturaAnterior,
+        serie: l.serie,
+        mesExcluido: mesExcluido,
+      );
+    });
+  }
+
+  /// Desfaz [moverParaFatura], restaurando a fatura anterior e eventual
+  /// exclusão pontual registrada para despesa fixa.
+  Future<void> desfazerMovimentacaoFatura(
+    int id,
+    MovimentacaoFatura mov,
+  ) async {
+    await db.transaction((txn) async {
+      await txn.update(
+        'lancamentos',
+        {'fatura': mov.faturaAnterior == null ? null : _iso(mov.faturaAnterior!)},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (mov.serie != null && mov.mesExcluido != null) {
+        await txn.delete(
+          'recorrencias_excluidas',
+          where: 'serie = ? AND mes = ? AND proximos = 0',
+          whereArgs: [mov.serie, mov.mesExcluido],
         );
       }
     });
