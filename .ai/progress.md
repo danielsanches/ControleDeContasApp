@@ -129,3 +129,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Alterado `floatingActionButtonTheme` para `CircleBorder` e trocado o botão `+ Novo` em `lib/ui/lancamentos_page.dart` para `FloatingActionButton` circular apenas com ícone `+` (alinhado com as demais telas).
 - Validado: `flutter analyze` sem issues e `flutter test` com 74 testes passando. Pendente: validação visual em aparelho real; não commitado.
 - Build de publicação `1.0.1+3` (`versionCode = 3`): gerado `build/app/outputs/bundle/release/app-release.aab` (`59,37 MB`) e validada assinatura com `jarsigner -verify` (`jar verified.`) e `keytool -printcert` (`SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`).
+
+## 2026-12-30 — Compras mais recentes primeiro no detalhe do cartao
+- `CartaoMesViewModel.carregar()` passa a ordenar as compras do cartao por `data DESC, id DESC` (dia mais recente no topo; desempate pelo `id` mais recente), mantendo o agrupamento por dia via `agruparPorDia`.
+- Decisao: ordenacao feita localmente no `CartaoMesViewModel` para preservar `data ASC, id ASC` em `Repositorio.listarLancamentos` (decisao de 2026-10-31 para a tela geral de Lancamentos).
+- Validado: `flutter test test/viewmodels_test.dart test/cartao_lancamentos_test.dart` (7/7 passando); `flutter analyze` sem novos issues (apenas 27 avisos `info` preexistentes de depreciacao de `package:flutter/material.dart` no SDK local); validado no emulador `dev36` (`emulator-5554`) com 4 compras no cartao `Nubank` (exibidas em ordem: 20/12 `Compra recente`, 10/12 `Dia 10 segunda` e `Dia 10 primeira`, 05/12 `Compra antiga`; total R$ 100,00). Pendente: confirmar se a tela geral de Lancamentos tambem deve inverter a ordem; nao validado em aparelho fisico; nao commitado.
