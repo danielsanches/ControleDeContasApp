@@ -289,7 +289,21 @@ class Tema {
         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       ),
       switchTheme: SwitchThemeData(
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+        thumbColor: WidgetStateProperty.resolveWith((estados) {
+          if (estados.contains(WidgetState.selected)) return Colors.white;
+          return escuro ? const Color(0xFFB5BFC6) : Colors.white;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((estados) {
+          if (estados.contains(WidgetState.selected)) return esquema.primary;
+          return escuro ? const Color(0xFF272E33) : const Color(0xFFCFDADA);
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((estados) {
+          if (estados.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return escuro ? const Color(0xFF3A434A) : const Color(0xFFBCCACA);
+        }),
+        trackOutlineWidth: WidgetStateProperty.all(1),
       ),
     );
   }
