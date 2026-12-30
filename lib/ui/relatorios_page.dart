@@ -74,6 +74,7 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
     return ListenableBuilder(
       listenable: _vm,
       builder: (context, _) {
@@ -82,22 +83,27 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
         final total = _vm.total;
         final grafico = _vm.grafico;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('Relatórios'),
-            actions: [
-              IconButton(
-                onPressed: _abrirFiltros,
-                icon: Badge(
-                  isLabelVisible: _vm.temFiltro,
-                  child: const Icon(Icons.filter_list),
-                ),
+        return Material(
+          color: tema.scaffoldBackgroundColor,
+          child: FundoAuraTopo(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                title: const Text('Relatórios'),
+                actions: [
+                  IconButton(
+                    onPressed: _abrirFiltros,
+                    icon: Badge(
+                      isLabelVisible: _vm.temFiltro,
+                      child: const Icon(Icons.filter_list),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          body: rel == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
+              body: rel == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
                     if (_vm.filtros.temPeriodo)
@@ -305,6 +311,8 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
                     if (total == 0) const SizedBox.shrink(),
                   ],
                 ),
+            ),
+          ),
         );
       },
     );
@@ -327,7 +335,11 @@ class _Total extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(
               formatarMoeda(valor),
-              style: TextStyle(fontWeight: FontWeight.w600, color: cor),
+              style: Tema.estiloDisplay(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                color: cor,
+              ),
             ),
           ),
         ],

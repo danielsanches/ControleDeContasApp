@@ -169,17 +169,24 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
 
     return Scaffold(
       body: corpo,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _aba,
-        onDestinationSelected: (i) => setState(() => _aba = i),
-        destinations: [
-          for (final d in _destinos)
-            NavigationDestination(
-              icon: Icon(d.$1),
-              selectedIcon: Icon(d.$2),
-              label: d.$3,
-            ),
-        ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _aba,
+          onDestinationSelected: (i) => setState(() => _aba = i),
+          destinations: [
+            for (final d in _destinos)
+              NavigationDestination(
+                icon: Icon(d.$1),
+                selectedIcon: Icon(d.$2),
+                label: d.$3,
+              ),
+          ],
+        ),
       ),
     );
   }

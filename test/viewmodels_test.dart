@@ -156,6 +156,57 @@ void main() {
   );
 
   test(
+    'CartaoMesViewModel ordena compras mais recentes primeiro (data e id DESC)',
+    () async {
+      final env = await criarAmbiente();
+      await env.repo.salvarCartao(Cartao(nome: 'Nubank'));
+      final cartao = (await env.repo.listarCartoes()).first;
+
+      Future<void> add(String descricao, DateTime data) =>
+          env.repo.salvarLancamento(
+            Lancamento(
+              descricao: descricao,
+              valor: 1000,
+              data: data,
+              cartaoId: cartao.id,
+            ),
+          );
+
+      await add('Antiga', DateTime(2026, 10, 5));
+      await add('Dia 10 primeira', DateTime(2026, 10, 10));
+      await add('Dia 10 segunda', DateTime(2026, 10, 10));
+      await add('Recente', DateTime(2026, 10, 20));
+
+      final mudancas = ValueNotifier<int>(0);
+      final vm = CartaoMesViewModel(
+        cartao: cartao,
+        ano: 2026,
+        mes: 10,
+        repo: env.repo,
+        mudancas: mudancas,
+        aoAlterarDados: () => mudancas.value++,
+      );
+      await vm.carregar();
+
+      expect(
+        vm.grupo!.itens.map((i) => i.lancamento.descricao).toList(),
+        ['Recente', 'Dia 10 segunda', 'Dia 10 primeira', 'Antiga'],
+      );
+
+      // A tela geral de lançamentos permanece em ordem crescente.
+      final geral = await env.repo.listarLancamentos(2026, 10, null);
+      expect(
+        geral.itens.map((i) => i.lancamento.descricao).toList(),
+        ['Antiga', 'Dia 10 primeira', 'Dia 10 segunda', 'Recente'],
+      );
+
+      vm.dispose();
+      mudancas.dispose();
+      await env.db.close();
+    },
+  );
+
+  test(
     'RelatoriosViewModel persiste baseCartao e alterna periodo/tipo',
     () async {
       final env = await criarAmbiente();

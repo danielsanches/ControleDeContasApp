@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../seguranca.dart';
+import 'tema.dart';
 
 /// Cobre o app com a tela de bloqueio enquanto a biometria não for confirmada.
 class BloqueioBiometrico extends StatefulWidget {
@@ -83,45 +84,45 @@ class _TelaBloqueio extends StatelessWidget {
     final esquema = Theme.of(context).colorScheme;
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: esquema.primaryContainer,
-                    shape: BoxShape.circle,
+      child: FundoAuraTopo(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FaixaDestaque(
+                    padding: const EdgeInsets.all(24),
+                    child: Icon(
+                      Icons.lock_outline_rounded,
+                      size: 38,
+                      color: esquema.onSurface,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.lock_rounded,
-                    size: 40,
-                    color: esquema.onPrimaryContainer,
+                  const SizedBox(height: 20),
+                  Text(
+                    'Contas Simples',
+                    style: Tema.estiloDisplay(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                      color: esquema.onSurface,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Contas Simples',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
+                  const SizedBox(height: 6),
+                  Text(
+                    'Bloqueado',
+                    style: TextStyle(color: esquema.onSurfaceVariant),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Bloqueado',
-                  style: TextStyle(color: esquema.onSurfaceVariant),
-                ),
-                const SizedBox(height: 28),
-                FilledButton.icon(
-                  onPressed: aoDesbloquear,
-                  icon: const Icon(Icons.fingerprint_rounded),
-                  label: const Text('Desbloquear'),
-                ),
-              ],
+                  const SizedBox(height: 28),
+                  FilledButton.icon(
+                    onPressed: aoDesbloquear,
+                    icon: const Icon(Icons.fingerprint_rounded),
+                    label: const Text('Desbloquear'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -35,7 +35,12 @@ class CartaoMesViewModel extends BaseViewModel {
     final dados = await _repo.listarLancamentos(_ano, _mes, null);
     final itens = dados.itens
         .where((i) => i.lancamento.cartaoId == cartao.id)
-        .toList();
+        .toList()
+      ..sort((a, b) {
+        final porData = b.lancamento.data.compareTo(a.lancamento.data);
+        if (porData != 0) return porData;
+        return (b.lancamento.id ?? 0).compareTo(a.lancamento.id ?? 0);
+      });
     if (descartado) return;
     _grupo = GrupoCartao(cartao, itens);
     notificar();

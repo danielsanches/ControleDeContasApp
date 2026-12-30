@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../data/motor_ia_local.dart';
+import 'tema.dart';
 import 'util.dart';
 
 import 'backup_page.dart';
@@ -17,7 +18,6 @@ class MaisPage extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget item(
       IconData icone,
-      Color cor,
       String titulo,
       String subtitulo,
       Widget destino,
@@ -27,14 +27,17 @@ class MaisPage extends StatelessWidget {
         width: 42,
         height: 42,
         decoration: BoxDecoration(
-          color: cor.withValues(alpha: 0.14),
+          color: context.corFundoIcone,
           borderRadius: BorderRadius.circular(13),
         ),
-        child: Icon(icone, color: cor),
+        child: Icon(icone, color: context.corIconeNeutro, size: 21),
       ),
       title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitulo, style: const TextStyle(fontSize: 12)),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      subtitle: Text(
+        subtitulo,
+        style: TextStyle(fontSize: 12, color: context.corSuave),
+      ),
+      trailing: Icon(Icons.chevron_right_rounded, color: context.corSuave),
       onTap: () =>
           Navigator.push(context, MaterialPageRoute(builder: (_) => destino)),
     );
@@ -75,22 +78,19 @@ class MaisPage extends StatelessWidget {
         children: [
           grupo('Cadastros', [
             item(
-              Icons.category_rounded,
-              const Color(0xFF8B5CF6),
+              Icons.category_outlined,
               'Categorias',
               'Organize receitas e despesas',
               const CategoriasPage(),
             ),
             item(
-              Icons.account_balance_wallet_rounded,
-              const Color(0xFF0E9F6E),
+              Icons.account_balance_wallet_outlined,
               'Contas',
               'Onde seu dinheiro fica',
               const ContasPage(),
             ),
             item(
-              Icons.credit_card_rounded,
-              const Color(0xFFF97316),
+              Icons.credit_card_outlined,
               'Cartões de crédito',
               'Despesas no cartão',
               const CartoesPage(),
@@ -102,20 +102,18 @@ class MaisPage extends StatelessWidget {
           grupo('Assistente', [const _SeletorAssistente()]),
           const SizedBox(height: 22),
           if (app.seguranca.plataformaSuportada) ...[
-          grupo('Segurança', [const _SeletorBiometria()]),
-          const SizedBox(height: 22),
-        ],
-        grupo('Dados', [
+            grupo('Segurança', [const _SeletorBiometria()]),
+            const SizedBox(height: 22),
+          ],
+          grupo('Dados', [
             item(
-              Icons.cloud_sync_rounded,
-              const Color(0xFF3B82F6),
+              Icons.cloud_sync_outlined,
               'Backup e restauração',
               'Salve ou recupere seus dados',
               const BackupPage(),
             ),
             item(
-              Icons.person_rounded,
-              const Color(0xFF64748B),
+              Icons.person_outline_rounded,
               'Meu perfil',
               'Nome e e-mail',
               const PerfilPage(),
@@ -145,12 +143,13 @@ class _SeletorTema extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                    color: context.corFundoIcone,
                     borderRadius: BorderRadius.circular(13),
                   ),
-                  child: const Icon(
-                    Icons.brightness_6_rounded,
-                    color: Color(0xFFF59E0B),
+                  child: Icon(
+                    Icons.brightness_6_outlined,
+                    color: context.corIconeNeutro,
+                    size: 21,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -482,10 +481,14 @@ class _SeletorBiometria extends StatelessWidget {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+            color: context.corFundoIcone,
             borderRadius: BorderRadius.circular(13),
           ),
-          child: const Icon(Icons.fingerprint_rounded, color: Color(0xFFEF4444)),
+          child: Icon(
+            Icons.fingerprint_rounded,
+            color: context.corIconeNeutro,
+            size: 21,
+          ),
         ),
         title: const Text(
           'Bloquear com biometria',

@@ -82,56 +82,66 @@ class _CartaoMesPageState extends State<CartaoMesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
     return ListenableBuilder(
       listenable: _vm,
       builder: (context, _) {
         final grupo = _vm.grupo;
-        return Scaffold(
-          appBar: AppBar(title: Text(widget.cartao.nome)),
-          body: grupo == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-                  children: [
-                    SeletorMes(
-                      ano: _vm.ano,
-                      mes: _vm.mes,
-                      aoMudar: _vm.trocarMes,
+        return Material(
+          color: tema.scaffoldBackgroundColor,
+          child: FundoAuraTopo(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                title: Text(widget.cartao.nome),
+              ),
+              body: grupo == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                      children: [
+                        SeletorMes(
+                          ano: _vm.ano,
+                          mes: _vm.mes,
+                          aoMudar: _vm.trocarMes,
+                        ),
+                        _Cabecalho(grupo: grupo, ano: _vm.ano, mes: _vm.mes),
+                        if (grupo.pendentes > 0) ...[
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: () => _pagarFatura(grupo),
+                            icon: const Icon(Icons.payments_rounded),
+                            label: Text(
+                              'Pagar fatura • ${formatarMoeda(grupo.totalPendente)}',
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        if (grupo.itens.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 48),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.credit_card_off_outlined,
+                                  size: 48,
+                                  color: context.corSuave,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Nenhuma compra neste mês.',
+                                  style: TextStyle(color: context.corSuave),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          ListaPorDia(itens: grupo.itens, mostrarOrigem: false),
+                      ],
                     ),
-                    _Cabecalho(grupo: grupo, ano: _vm.ano, mes: _vm.mes),
-                    if (grupo.pendentes > 0) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: () => _pagarFatura(grupo),
-                        icon: const Icon(Icons.payments_rounded),
-                        label: Text(
-                          'Pagar fatura • ${formatarMoeda(grupo.totalPendente)}',
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (grupo.itens.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 48),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.credit_card_off_outlined,
-                              size: 48,
-                              color: context.corSuave,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Nenhuma compra neste mês.',
-                              style: TextStyle(color: context.corSuave),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      ListaPorDia(itens: grupo.itens, mostrarOrigem: false),
-                  ],
-                ),
+            ),
+          ),
         );
       },
     );
@@ -159,66 +169,69 @@ class _Cabecalho extends StatelessWidget {
     final fechamento = vencimento == null
         ? null
         : fechamentoDaFatura(cartao, vencimento);
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    final total = grupo.total;
+    final fracPago = total > 0 ? (grupo.totalPago / total).clamp(0.0, 1.0) : 0.0;
+    final fracPendente =
+        total > 0 ? (grupo.totalPendente / total).clamp(0.0, 1.0) : 0.0;
+    final corStatus = emAberto ? context.corPendente : context.corReceita;
+
     return FaixaDestaque(
-      cor: corDe(grupo.cartao.cor),
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.credit_card_rounded, size: 20),
+              Icon(
+                Icons.credit_card_rounded,
+                size: 18,
+                color: context.corSuave,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '${grupo.cartao.nome} • ${nomeMes(mes)} de $ano',
-                  style: const TextStyle(
-                    color: Colors.white70,
+                  style: TextStyle(
+                    color: context.corSuave,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
               if (grupo.itens.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    emAberto ? 'Em aberto' : 'Paga',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                Etiqueta(emAberto ? 'Em aberto' : 'Paga', cor: corStatus),
             ],
           ),
-          if (fechamento != null && vencimento != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Fechou em ${_dm(fechamento)} • Vence em ${_dm(vencimento)}',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Text(
             grupo.cartao.temFatura ? 'Valor da fatura' : 'Total lançado no mês',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            style: TextStyle(color: context.corSuave, fontSize: 12),
           ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              formatarMoeda(grupo.total),
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1,
+          const SizedBox(height: 2),
+          ValorMoedaDestaque(valor: grupo.total, tamanho: 32),
+          const SizedBox(height: 16),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              height: 6,
+              color: escuro
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : Colors.black.withValues(alpha: 0.08),
+              child: Row(
+                children: [
+                  if (fracPago > 0)
+                    Expanded(
+                      flex: (fracPago * 1000).round().clamp(1, 1000),
+                      child: Container(color: context.corReceita),
+                    ),
+                  if (fracPendente > 0)
+                    Expanded(
+                      flex: (fracPendente * 1000).round().clamp(1, 1000),
+                      child: Container(color: context.corDespesa),
+                    ),
+                  if (total == 0) const Spacer(),
+                ],
               ),
             ),
           ),
@@ -228,15 +241,30 @@ class _Cabecalho extends StatelessWidget {
               _Mini(
                 titulo: 'Pago',
                 valor: grupo.totalPago,
-                icone: Icons.check_circle_rounded,
+                cor: context.corReceita,
+                alinhadoDireita: false,
               ),
               _Mini(
                 titulo: 'Pendente',
                 valor: grupo.totalPendente,
-                icone: Icons.schedule_rounded,
+                cor: context.corDespesa,
+                alinhadoDireita: true,
               ),
             ],
           ),
+          if (fechamento != null && vencimento != null) ...[
+            const SizedBox(height: 14),
+            Divider(
+              color: escuro
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.08),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Fechou em ${_dm(fechamento)} • Vence em ${_dm(vencimento)}',
+              style: TextStyle(color: context.corSuave, fontSize: 12),
+            ),
+          ],
         ],
       ),
     );
@@ -247,45 +275,39 @@ String _dm(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 
 class _Mini extends StatelessWidget {
-  const _Mini({required this.titulo, required this.valor, required this.icone});
+  const _Mini({
+    required this.titulo,
+    required this.valor,
+    required this.cor,
+    required this.alinhadoDireita,
+  });
   final String titulo;
   final int valor;
-  final IconData icone;
+  final Color cor;
+  final bool alinhadoDireita;
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Row(
+      child: Column(
+        crossAxisAlignment: alinhadoDireita
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icone, size: 15, color: Colors.white),
+          Text(
+            titulo,
+            style: TextStyle(color: context.corSuave, fontSize: 11),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titulo,
-                  style: const TextStyle(color: Colors.white70, fontSize: 11),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    formatarMoeda(valor),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatarMoeda(valor),
+              style: Tema.estiloDisplay(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                color: cor,
+              ),
             ),
           ),
         ],

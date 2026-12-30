@@ -504,3 +504,26 @@ DateTime fechamentoDaFatura(Cartao cartao, DateTime vencimento) {
       : DateTime(vencimento.year, vencimento.month - 1, 1);
   return DateTime(mes.year, mes.month, fecha.clamp(1, _diasNoMes(mes.year, mes.month)));
 }
+
+/// Calcula a nova data de fatura ao mover [lancamento] em [meses]
+/// (+1 = próxima fatura, -1 = fatura anterior), preservando a data da compra.
+/// Para cartões sem fechamento/vencimento, devolve null quando o mês alvo
+/// coincide com o mês da compra.
+DateTime? deslocarFatura(Lancamento lancamento, Cartao? cartao, int meses) {
+  final base = lancamento.dataEfetiva;
+  final alvoMes = DateTime(base.year, base.month + meses, 1);
+  final ultimoDia = _diasNoMes(alvoMes.year, alvoMes.month);
+  if (cartao?.diaVencimento != null) {
+    return DateTime(
+      alvoMes.year,
+      alvoMes.month,
+      cartao!.diaVencimento!.clamp(1, ultimoDia),
+    );
+  }
+  if (cartao?.temFatura != true &&
+      alvoMes.year == lancamento.data.year &&
+      alvoMes.month == lancamento.data.month) {
+    return null;
+  }
+  return DateTime(alvoMes.year, alvoMes.month, base.day.clamp(1, ultimoDia));
+}

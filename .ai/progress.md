@@ -130,7 +130,6 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Validado: `flutter analyze` sem issues e `flutter test` com 74 testes passando. Pendente: validação visual em aparelho real; não commitado.
 - Build de publicação `1.0.1+3` (`versionCode = 3`): gerado `build/app/outputs/bundle/release/app-release.aab` (`59,37 MB`) e validada assinatura com `jarsigner -verify` (`jar verified.`) e `keytool -printcert` (`SHA1: 26:DF:B6:DF:5C:A7:38:4A:5F:78:C7:14:74:2F:FB:69:BA:DA:BE:40`).
 
-
 ## 2026-12-07 — Assistente local (Fase 1) e trava de RAM (< 4 GB) no Android
 - Criada a branch `feat/assistente-local` implementando a Camada 1 do assistente 100% offline (Dart + SQLite, sem novos pacotes) e o preparo de hardware para a Fase 2 (SLM local).
 - `MainActivity.kt` + `lib/data/capacidade_dispositivo.dart`: `MethodChannel` (`br.com.contas.contas_simples/dispositivo`) consulta `totalMem`, `availMem`, `freeStorageBytes`, `isLowRamDevice` e `is64Bit`; desabilita automaticamente o switch de IA local avançada em aparelhos com `< 4 GB` (`totalMem < 3,3 GB`), 32-bit, `lowRam`, `< 2 GB` livres ou na web.
@@ -229,3 +228,31 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Instalado NDK `28.2.13676358` em `D:\Android\Sdk` (e Platform 35 / CMake 3.22.1 via Gradle) e compilado com `--release --split-per-abi --android-skip-build-dependency-validation` (AGP atual 9.1.0 vs mínimo 9.1.1 checado pelo plugin Flutter).
 - Copiado `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (133.312.744 bytes / ~127,1 MB) para `D:\GIt\AppServer\data\repo\contas-simples-1.0.1.apk`.
 - Pendência: corrigir as falhas 6 a 9 quando retomado.
+
+## 2026-12-30 — Compras mais recentes primeiro no detalhe do cartao
+- `CartaoMesViewModel.carregar()` passa a ordenar as compras do cartao por `data DESC, id DESC` (dia mais recente no topo; desempate pelo `id` mais recente), mantendo o agrupamento por dia via `agruparPorDia`.
+- Decisao: ordenacao feita localmente no `CartaoMesViewModel` para preservar `data ASC, id ASC` em `Repositorio.listarLancamentos` (decisao de 2026-10-31 para a tela geral de Lancamentos).
+- Validado: `flutter test test/viewmodels_test.dart test/cartao_lancamentos_test.dart` (7/7 passando); `flutter analyze` sem novos issues (apenas 27 avisos `info` preexistentes de depreciacao de `package:flutter/material.dart` no SDK local); validado no emulador `dev36` (`emulator-5554`) com 4 compras no cartao `Nubank` (exibidas em ordem: 20/12 `Compra recente`, 10/12 `Dia 10 segunda` e `Dia 10 primeira`, 05/12 `Compra antiga`; total R$ 100,00). Pendente: confirmar se a tela geral de Lancamentos tambem deve inverter a ordem; nao validado em aparelho fisico; nao commitado.
+
+## 2026-12-30 — Icone do Contas Simples no F-Droid (1.1.2+6)
+- Adicionado `android.enableResourceOptimizations=false` em `android/gradle.properties` para evitar a renomeacao de `res/mipmap-*/ic_launcher.png` pelo AGP (`res/BW.xml`), permitindo que o `fdroidserver` extraia o icone.
+- Gerado `contas-simples-1.1.2.apk` (`arm64-v8a`, `versionCode: 2006`, mesma assinatura `CN=Android Debug`) com fallback temporario em `build.gradle.kts` (restaurado apos o build) e publicado em `D:\GIt\AppServer`.
+- Validado: `icons/` e `icons-120`..`icons-640` criados (`com.daniel.contassimples.2006.png`), campo `metadata.icon` preenchido em `index-v2.json` e imagem conferida visualmente.
+- Pendente: nao commitado (`android/gradle.properties` e `.ai/progress.md`); `pubspec.yaml` permanece em `1.0.1+3`.
+
+## 2026-12-30 — Mover despesa entre faturas (anterior / proxima)
+- Sem migracao de banco: reaproveita `lancamentos.fatura` e `COALESCE(fatura, data)`, mantendo a data real da compra (`data`) intacta.
+- `deslocarFatura()` em `lib/models.dart`: usa `cartao.diaVencimento` quando configurado (evita deriva apos fevereiro, ex.: 31/01 -> 28/02 -> 31/03); para cartoes sem fechamento/vencimento, desloca `fatura` e volta para `null` ao retornar ao mes da compra.
+- `Repositorio.moverParaFatura()` e `desfazerMovimentacaoFatura()`: move a compra (registrando exclusao pontual em `recorrencias_excluidas` se for fixa, evitando duplicacao ao revisitar o mes de origem; undo restaura fatura e limpa a exclusao) e rejeita lancamentos de conta bancaria. `salvarLancamento` ganhou `manterFaturaInformada` (default `false`).
+- UI (estilo Organizze): menu ao segurar (`Enviar para fatura anterior` / `Enviar para próxima fatura` com SnackBar e `Desfazer`) e botoes de atalho `Fatura anterior` / `Próxima fatura` no formulario de edicao (`LancamentoFormPage` + `LancamentoFormViewModel`, atualizando `textoMesCartao` ao vivo).
+- Validado: 84/84 testes passando (9 novos em `test/mover_fatura_test.dart`, sendo 2 de widget); `flutter analyze` sem novos issues (apenas avisos `info` preexistentes de depreciacao de `package:flutter/material.dart`). Pendente: validar em emulador/aparelho real; nao commitado.
+- Correcao apos teste no emulador: `_aplicarNosProximos()` em `lib/data/repositorio.dart` agora tambem propaga o deslocamento manual da fatura (`manterFaturaInformada`) para as parcelas/ocorrencias seguintes via `deslocarFatura()`, mantendo a data de compra de cada uma e ajustando exclusao de meses vazios em fixos quando deslocamento > 1. Teste de regressao adicionado em `test/mover_fatura_test.dart` (18/18 em `mover_fatura_test` + `editar_proximos_test`).
+
+
+## 2026-12-30 — Redesign visual Sálvia / Jade, fontes offline e novo ícone Obsidiana Glass
+- Aplicada a nova identidade **Sálvia / Jade** (claro `#EEF3F3` + cards `#FFFFFF` + primária `#117A72`; escuro Obsidiana `#0B0D0E` + cards matte `#131618` + primária `#148A80`), mantendo ícones e barra inferior neutros (branco no escuro, grafite no claro) e transparência com `BackdropFilter` restrita ao card hero (`FaixaDestaque`) sobre `FundoAuraTopo`.
+- Embutidas offline em `assets/fonts/` (registradas em `pubspec.yaml`, sem novos pacotes) as fontes **Outfit** (títulos e valores em destaque via `ValorMoedaDestaque` com centavos suavizados e `FontFeature.tabularFigures()`) e **Plus Jakarta Sans** (interface geral).
+- Revisão tela por tela: `HomePage` (cabeçalho limpo, hero translúcido, botões pílula Despesa/Receita), `LancamentosPage` (resumo em vidro fosco, aura no topo), `CartaoMesPage` (hero glass com barra dupla Pago/Pendente e rodapé fechamento/vencimento), `RelatoriosPage` (aura no topo e valores tabulares), `MaisPage` (ícones monocromáticos neutros no lugar de cores soltas), `Componentes` (`IconeCategoria` arredondado, `SeletorIcone` sem cinzas hardcoded), `BloqueioBiometrico` (aura + hero glass), `ContasPage`/`CartoesPage`/`CategoriasPage`/`LancamentoFormPage`/`PerfilPage`/`util.dart` (remoção de `Colors.grey`/`Colors.red` e `OutlineInputBorder` redundantes; default de cor Jade `#148a80`).
+- Novo ícone **Jade Sóbrio** gerado em alta resolução (`assets/icon.png` 1024×1024 com gradiente diagonal `#18988D → #0B4C48` e saco de dinheiro geométrico branco puro, `assets/android-icon-foreground.png` 1024×1024 RGBA com safe-zone, `assets/play-store-icon.png` 512×512), `adaptive_icon_background` atualizado para `#117A72` (evita efeito de "bola de sinuca" do brilho circular escuro em ícones redondos do Android) e ícones Android regenerados via `dart run flutter_launcher_icons`.
+- Validado: `flutter test` (85/85 passando), `flutter analyze` sem novos erros ou avisos (apenas os 28 avisos `info` preexistentes de `package:flutter/material.dart` no SDK local) e build/instalação no emulador `emulator-5554`. Pendente: aprovação visual final no emulador e commit.
+
