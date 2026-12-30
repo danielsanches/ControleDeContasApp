@@ -301,6 +301,7 @@ class CabecalhoDia extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 fontSize: 12,
                 color: saldo < 0 ? context.corDespesa : context.corReceita,
+                fontFeatures: Tema.numerosTabulares,
               ),
             ),
         ],
@@ -432,9 +433,12 @@ class LinhaLancamento extends StatelessWidget {
                   (l.tipo == TipoLancamento.despesa ? '- ' : '') +
                       formatarMoeda(l.valor),
                   style: TextStyle(
-                    color: cor,
+                    color: l.tipo == TipoLancamento.despesa
+                        ? Theme.of(context).colorScheme.onSurface
+                        : cor,
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
+                    fontFeatures: Tema.numerosTabulares,
                   ),
                 ),
                 const SizedBox(height: 2),

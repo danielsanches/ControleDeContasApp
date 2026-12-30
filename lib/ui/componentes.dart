@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'tema.dart';
 import 'util.dart';
 
 class SeletorMes extends StatelessWidget {
@@ -30,6 +31,11 @@ class SeletorMes extends StatelessWidget {
         children: [
           IconButton.filledTonal(
             onPressed: () => _mover(-1),
+            style: IconButton.styleFrom(
+              backgroundColor: esquema.surface,
+              foregroundColor: esquema.onSurface,
+              side: BorderSide(color: esquema.outlineVariant),
+            ),
             icon: const Icon(Icons.chevron_left_rounded),
             tooltip: 'Mês anterior',
           ),
@@ -44,8 +50,11 @@ class SeletorMes extends StatelessWidget {
                   children: [
                     Text(
                       nomeMes(mes),
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                      style: Tema.estiloDisplay(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: esquema.onSurface,
+                      ),
                     ),
                     Text(
                       ehAtual
@@ -63,6 +72,11 @@ class SeletorMes extends StatelessWidget {
           ),
           IconButton.filledTonal(
             onPressed: () => _mover(1),
+            style: IconButton.styleFrom(
+              backgroundColor: esquema.surface,
+              foregroundColor: esquema.onSurface,
+              side: BorderSide(color: esquema.outlineVariant),
+            ),
             icon: const Icon(Icons.chevron_right_rounded),
             tooltip: 'Próximo mês',
           ),
@@ -90,10 +104,10 @@ class IconeCategoria extends StatelessWidget {
       width: tamanho,
       height: tamanho,
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.15),
-        shape: BoxShape.circle,
+        color: c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(tamanho * 0.30),
       ),
-      child: Icon(iconeDe(icone), color: c, size: tamanho * 0.55),
+      child: Icon(iconeDe(icone), color: c, size: tamanho * 0.52),
     );
   }
 }
@@ -149,6 +163,7 @@ class SeletorIcone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -156,24 +171,26 @@ class SeletorIcone extends StatelessWidget {
         for (final nome in nomesIcones)
           InkWell(
             onTap: () => aoEscolher(nome),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             child: Container(
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 color: nome == selecionado
-                    ? corDe(cor).withValues(alpha: 0.2)
+                    ? corDe(cor).withValues(alpha: 0.18)
                     : null,
                 border: Border.all(
                   color: nome == selecionado
                       ? corDe(cor)
-                      : Colors.grey.shade300,
+                      : esquema.outlineVariant,
                 ),
               ),
               child: Icon(
                 iconeDe(nome),
-                color: nome == selecionado ? corDe(cor) : Colors.grey.shade700,
+                color: nome == selecionado
+                    ? corDe(cor)
+                    : esquema.onSurfaceVariant,
               ),
             ),
           ),

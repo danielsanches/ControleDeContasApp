@@ -35,22 +35,22 @@ String hexDe(Color c) =>
     '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
 const coresDisponiveis = [
+  '#148a80',
+  '#3cc6b0',
+  '#1a9b90',
+  '#668b8c',
+  '#e06c75',
   '#f082ac',
-  '#ee7674',
-  '#e07575',
   '#f09a6e',
-  '#e3a03b',
+  '#e5b054',
   '#d8c055',
   '#74bc8c',
-  '#58a876',
-  '#63b7af',
   '#6baed6',
   '#5d8ec2',
   '#8789d4',
   '#a689ce',
-  '#c288c9',
   '#8d99ae',
-  '#7a869a',
+  '#52606d',
 ];
 
 const _icones = <String, IconData>{
@@ -173,7 +173,7 @@ void mostrarMensagem(BuildContext context, String texto, {bool erro = false}) {
     ..showSnackBar(
       SnackBar(
         content: Text(texto),
-        backgroundColor: erro ? Colors.red.shade700 : null,
+        backgroundColor: erro ? Theme.of(context).colorScheme.error : null,
       ),
     );
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../data/repositorio.dart';
 import '../models.dart';
 import '../viewmodel/contas_viewmodel.dart';
+import 'tema.dart';
 import 'util.dart';
 
 class ContasPage extends StatefulWidget {
@@ -55,6 +56,7 @@ class _ContasPageState extends State<ContasPage> {
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
               ),
+              const SizedBox(height: 12),
               TextFormField(
                 controller: saldo,
                 keyboardType: TextInputType.number,
@@ -130,7 +132,7 @@ class _ContasPageState extends State<ContasPage> {
                   title: Text(
                     c.nome,
                     style: c.arquivada
-                        ? const TextStyle(color: Colors.grey)
+                        ? TextStyle(color: context.corSuave)
                         : null,
                   ),
                   subtitle: Text(

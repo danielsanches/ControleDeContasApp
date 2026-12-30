@@ -64,7 +64,6 @@ class _PerfilPageState extends State<PerfilPage> {
                         controller: _nome,
                         decoration: const InputDecoration(
                           labelText: 'Nome de exibição',
-                          border: OutlineInputBorder(),
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
                             ? 'Informe seu nome'
@@ -76,7 +75,6 @@ class _PerfilPageState extends State<PerfilPage> {
                         keyboardType: TextInputType.emailAddress,
                         decoration: const InputDecoration(
                           labelText: 'E-mail',
-                          border: OutlineInputBorder(),
                         ),
                         validator: (v) {
                           final t = v?.trim() ?? '';

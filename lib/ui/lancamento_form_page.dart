@@ -142,7 +142,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         textCapitalization: TextCapitalization.sentences,
                         decoration: InputDecoration(
                           labelText: 'Descrição',
-                          border: const OutlineInputBorder(),
                           helperText: _vm.existente?.parcela == null
                               ? null
                               : 'Parcela ${_vm.existente!.parcela} de ${_vm.existente!.parcelas}',
@@ -162,7 +161,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         decoration: const InputDecoration(
                           labelText: 'Valor',
                           prefixText: r'R$ ',
-                          border: OutlineInputBorder(),
                         ),
                         validator: (v) => centavosDe(v ?? '') <= 0
                             ? 'Informe um valor maior que zero'
@@ -174,7 +172,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         child: InputDecorator(
                           decoration: const InputDecoration(
                             labelText: 'Data',
-                            border: OutlineInputBorder(),
                             suffixIcon: Icon(Icons.calendar_today_outlined),
                           ),
                           child: Text(formatarData(_vm.data)),
@@ -193,7 +190,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                             TipoLancamento.despesa => 'Pago com',
                             TipoLancamento.receita => 'Conta',
                           },
-                          border: const OutlineInputBorder(),
                           helperText: _vm.textoMesCartao,
                           helperMaxLines: 2,
                         ),
@@ -264,7 +260,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                             : null,
                         decoration: const InputDecoration(
                           labelText: 'Categoria',
-                          border: OutlineInputBorder(),
                         ),
                         selectedItemBuilder: (_) => [
                           const Text('Sem categoria'),
@@ -290,7 +285,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                         maxLines: 2,
                         decoration: const InputDecoration(
                           labelText: 'Observação',
-                          border: OutlineInputBorder(),
                         ),
                       ),
                       SwitchListTile(
@@ -326,7 +320,6 @@ class _LancamentoFormPageState extends State<LancamentoFormPage> {
                             ],
                             decoration: const InputDecoration(
                               labelText: 'Número de parcelas (2 a 120)',
-                              border: OutlineInputBorder(),
                             ),
                             validator: (v) {
                               final n = int.tryParse(v ?? '');
