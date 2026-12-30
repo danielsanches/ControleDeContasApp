@@ -212,7 +212,12 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(home: LancamentoFormPage(existente: parcela)),
+      MaterialApp(
+        home: LancamentoFormPage(
+          key: const ValueKey('parcela'),
+          existente: parcela,
+        ),
+      ),
     );
     await esperar(tester);
     await tester.drag(find.byType(ListView), const Offset(0, -500));
@@ -229,7 +234,12 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(home: LancamentoFormPage(existente: avulso)),
+      MaterialApp(
+        home: LancamentoFormPage(
+          key: const ValueKey('avulso'),
+          existente: avulso,
+        ),
+      ),
     );
     await esperar(tester);
     await tester.drag(find.byType(ListView), const Offset(0, -500));

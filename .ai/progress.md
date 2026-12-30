@@ -222,3 +222,10 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 ## 2026-12-16 — Regra de distribuição do APK release otimizado
 - Criado `AGENTS.md` na raiz definindo a regra permanente: ao gerar APK release otimizado (`flutter build apk --release --split-per-abi`), copiar `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` para `D:\GIt\AppServer\data\repo\contas-simples-<versao>.apk` (usando `versionName` de `pubspec.yaml`, sem `+<buildNumber>`).
 - Decisão: persistir como regra do projeto em `AGENTS.md`, sem copiar o `app-release.apk` antigo de 06/11/2026.
+
+## 2026-12-16 — Validação da suíte, build release split-per-abi e envio para AppServer
+- Validação executada com `D:\Flutter\bin\flutter.bat`: `flutter analyze` sem erros ou warnings (apenas 28 `info` de depreciação de `package:flutter/material.dart` / `GlobalMaterialLocalizations` / `GlobalCupertinoLocalizations` do Flutter > v3.47); `flutter test` com **113/113** testes passando (ajustado `ValueKey` nos widgets do teste em `test/lancamento_form_test.dart` para não reutilizar `State` entre `parcela` e `avulso`).
+- `android/app/build.gradle.kts`: adicionado fallback para assinatura `debug` quando `android/key.properties` não existe (uso no F-Droid/AppServer local, sem keystore nesta máquina).
+- Instalado NDK `28.2.13676358` em `D:\Android\Sdk` (e Platform 35 / CMake 3.22.1 via Gradle) e compilado com `--release --split-per-abi --android-skip-build-dependency-validation` (AGP atual 9.1.0 vs mínimo 9.1.1 checado pelo plugin Flutter).
+- Copiado `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (133.312.744 bytes / ~127,1 MB) para `D:\GIt\AppServer\data\repo\contas-simples-1.0.1.apk`.
+- Pendência: corrigir as falhas 6 a 9 quando retomado.
