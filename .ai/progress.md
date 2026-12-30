@@ -134,3 +134,9 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - `CartaoMesViewModel.carregar()` passa a ordenar as compras do cartao por `data DESC, id DESC` (dia mais recente no topo; desempate pelo `id` mais recente), mantendo o agrupamento por dia via `agruparPorDia`.
 - Decisao: ordenacao feita localmente no `CartaoMesViewModel` para preservar `data ASC, id ASC` em `Repositorio.listarLancamentos` (decisao de 2026-10-31 para a tela geral de Lancamentos).
 - Validado: `flutter test test/viewmodels_test.dart test/cartao_lancamentos_test.dart` (7/7 passando); `flutter analyze` sem novos issues (apenas 27 avisos `info` preexistentes de depreciacao de `package:flutter/material.dart` no SDK local); validado no emulador `dev36` (`emulator-5554`) com 4 compras no cartao `Nubank` (exibidas em ordem: 20/12 `Compra recente`, 10/12 `Dia 10 segunda` e `Dia 10 primeira`, 05/12 `Compra antiga`; total R$ 100,00). Pendente: confirmar se a tela geral de Lancamentos tambem deve inverter a ordem; nao validado em aparelho fisico; nao commitado.
+
+## 2026-12-30 — Icone do Contas Simples no F-Droid (1.1.2+6)
+- Adicionado `android.enableResourceOptimizations=false` em `android/gradle.properties` para evitar a renomeacao de `res/mipmap-*/ic_launcher.png` pelo AGP (`res/BW.xml`), permitindo que o `fdroidserver` extraia o icone.
+- Gerado `contas-simples-1.1.2.apk` (`arm64-v8a`, `versionCode: 2006`, mesma assinatura `CN=Android Debug`) com fallback temporario em `build.gradle.kts` (restaurado apos o build) e publicado em `D:\GIt\AppServer`.
+- Validado: `icons/` e `icons-120`..`icons-640` criados (`com.daniel.contassimples.2006.png`), campo `metadata.icon` preenchido em `index-v2.json` e imagem conferida visualmente.
+- Pendente: nao commitado (`android/gradle.properties` e `.ai/progress.md`); `pubspec.yaml` permanece em `1.0.1+3`.
