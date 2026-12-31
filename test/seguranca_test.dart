@@ -168,4 +168,44 @@ void main() {
     expect(find.text('DADOS SECRETOS'), findsOneWidget);
     expect(pedidos, greaterThanOrEqualTo(3));
   });
+
+  testWidgets('oculta dados no app switcher antes do resumed sem pedir biometria', (
+    tester,
+  ) async {
+    final s = criar(carencia: const Duration(seconds: 15));
+    await tester.runAsync(() async {
+      await s.ativar();
+    });
+    final pedidosAntes = pedidos;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BloqueioBiometrico(
+          seguranca: s,
+          child: const Scaffold(body: Text('DADOS SECRETOS')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('DADOS SECRETOS'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.text('DADOS SECRETOS'), findsNothing);
+    expect(find.text('Bloqueado'), findsNothing);
+    expect(pedidos, pedidosAntes);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(find.text('DADOS SECRETOS'), findsNothing);
+    expect(pedidos, pedidosAntes);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('DADOS SECRETOS'), findsOneWidget);
+    expect(find.text('Bloqueado'), findsNothing);
+    expect(pedidos, pedidosAntes);
+  });
 }
