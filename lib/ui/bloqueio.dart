@@ -19,6 +19,7 @@ class BloqueioBiometrico extends StatefulWidget {
 class _BloqueioBiometricoState extends State<BloqueioBiometrico>
     with WidgetsBindingObserver {
   bool _pedindo = false;
+  bool _ocultar = false;
 
   Seguranca get _seg => widget.seguranca ?? app.seguranca;
 
@@ -47,8 +48,21 @@ class _BloqueioBiometricoState extends State<BloqueioBiometrico>
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     if (estado == AppLifecycleState.paused) {
       _seg.aoIrParaSegundoPlano();
-    } else if (estado == AppLifecycleState.resumed) {
+    }
+    if (estado == AppLifecycleState.inactive ||
+        estado == AppLifecycleState.hidden ||
+        estado == AppLifecycleState.paused) {
+      // Cobre os dados financeiros na miniatura do App Switcher sem pedir
+      // biometria antes de o app voltar ao primeiro plano.
+      if (_seg.ativo && !_pedindo && !_ocultar) {
+        setState(() => _ocultar = true);
+      }
+      return;
+    }
+    if (estado == AppLifecycleState.resumed) {
       _seg.aoVoltar();
+      if (_ocultar) setState(() => _ocultar = false);
+      _pedirBiometria();
     }
   }
 
@@ -65,10 +79,15 @@ class _BloqueioBiometricoState extends State<BloqueioBiometrico>
   @override
   Widget build(BuildContext context) {
     final bloqueado = _seg.bloqueado;
+    final esconder = bloqueado || _ocultar;
     return Stack(
       children: [
-        // Os dados continuam fora da tela enquanto bloqueado.
-        Offstage(offstage: bloqueado, child: widget.child),
+        // Os dados continuam fora da tela enquanto bloqueado/oculto.
+        Offstage(offstage: esconder, child: widget.child),
+        if (_ocultar && !bloqueado)
+          Positioned.fill(
+            child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+          ),
         if (bloqueado) _TelaBloqueio(aoDesbloquear: _pedirBiometria),
       ],
     );

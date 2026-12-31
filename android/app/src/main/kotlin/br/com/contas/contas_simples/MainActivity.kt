@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -34,6 +35,16 @@ class MainActivity : FlutterFragmentActivity() {
                         "is64Bit" to Build.SUPPORTED_64_BIT_ABIS.isNotEmpty(),
                     ),
                 )
+            } else if (call.method == "protecaoTela") {
+                val ativo = call.argument<Boolean>("ativo") ?: false
+                runOnUiThread {
+                    if (ativo) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                result.success(null)
             } else if (call.method == "sha256Arquivo") {
                 // Confere o modelo de IA baixado (~490 MB) fora da thread principal.
                 val caminho = call.argument<String>("caminho")

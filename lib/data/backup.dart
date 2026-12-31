@@ -11,6 +11,10 @@ class BackupServico {
   BackupServico(this.db);
   final Database db;
 
+  static const _mensagemInvalido = 'Arquivo de backup inválido ou corrompido.';
+
+  static Never _invalido() => throw RegraNegocioException(_mensagemInvalido);
+
   static double _paraDecimal(int centavos) => centavos / 100;
   static int _paraCentavos(num valor) => (valor * 100).round();
 
@@ -21,6 +25,7 @@ class BackupServico {
     final categorias = (await db.query('categorias'))
         .map(Categoria.deMapa)
         .toList();
+    final catsPorId = {for (final c in categorias) c.id!: c};
     final lancamentos = (await db.query(
       'lancamentos',
       orderBy: 'id',
@@ -44,8 +49,10 @@ class BackupServico {
         nome<Conta>(contas, id, (c) => c.id!, (c) => c.nome);
     String? cartao(int? id) =>
         nome<Cartao>(cartoes, id, (c) => c.id!, (c) => c.nome);
-    String? categoria(int? id) =>
-        nome<Categoria>(categorias, id, (c) => c.id!, (c) => c.nome);
+    String? categoria(int? id) {
+      if (id == null) return null;
+      return catsPorId[id]?.nome;
+    }
 
     final mapa = {
       'versao': 1,
@@ -87,22 +94,29 @@ class BackupServico {
       ],
       'lancamentos': [
         for (final l in lancamentos)
-          {
-            // Com "(n/total)", como no sistema web e no conversor de planilha.
-            'descricao': l.descricaoExibicao,
-            'valor': _paraDecimal(l.valor),
-            'data': '${formatarDataIso(l.data)}T00:00:00',
-            'tipo': l.tipo.nomeBackup,
-            'contaNome': conta(l.contaId),
-            'cartaoNome': cartao(l.cartaoId),
-            'categoriaNome': categoria(l.categoriaId),
-            'observacao': l.observacao,
-            'confirmado': l.confirmado,
-            'despesaFixa': l.despesaFixa,
-            'parcelas': l.parcelas,
-            'fatura': l.fatura == null ? null : formatarDataIso(l.fatura!),
-            'serie': l.serie,
-          },
+          () {
+            final cat = l.categoriaId == null ? null : catsPorId[l.categoriaId];
+            final pai = cat?.paiId == null ? null : catsPorId[cat!.paiId];
+            return {
+              // Com "(n/total)", como no sistema web e no conversor de planilha.
+              'descricao': l.descricaoExibicao,
+              'valor': _paraDecimal(l.valor),
+              'data': '${formatarDataIso(l.data)}T00:00:00',
+              'tipo': l.tipo.nomeBackup,
+              'contaNome': conta(l.contaId),
+              'cartaoNome': cartao(l.cartaoId),
+              'categoriaNome': cat?.nome,
+              // Campos opcionais para desambiguar categorias homônimas.
+              'categoriaTipo': cat?.tipo.nome,
+              'categoriaPaiNome': pai?.nome,
+              'observacao': l.observacao,
+              'confirmado': l.confirmado,
+              'despesaFixa': l.despesaFixa,
+              'parcelas': l.parcelas,
+              'fatura': l.fatura == null ? null : formatarDataIso(l.fatura!),
+              'serie': l.serie,
+            };
+          }(),
       ],
       // Meses excluídos de lançamentos fixos (só deste app).
       'recorrenciasExcluidas': [
@@ -117,19 +131,298 @@ class BackupServico {
     return const JsonEncoder.withIndent('  ').convert(mapa);
   }
 
+  static Map<String, dynamic> _mapa(dynamic valor) {
+    if (valor is Map<String, dynamic>) return valor;
+    _invalido();
+  }
+
+  static List<Map<String, dynamic>> _listaMapas(dynamic valor) {
+    if (valor == null) return const [];
+    if (valor is! List) _invalido();
+    return [for (final item in valor) _mapa(item)];
+  }
+
+  static String _nomeObrigatorio(dynamic valor) {
+    if (valor is! String || valor.trim().isEmpty) _invalido();
+    return valor;
+  }
+
+  static String? _textoOpcional(dynamic valor) {
+    if (valor == null) return null;
+    if (valor is! String) _invalido();
+    return valor;
+  }
+
+  static bool _boolOpcional(dynamic valor, {required bool padrao}) {
+    if (valor == null) return padrao;
+    if (valor is! bool) _invalido();
+    return valor;
+  }
+
+  static int? _inteiroOpcional(dynamic valor, {int? min, int? max}) {
+    if (valor == null) return null;
+    if (valor is! int) _invalido();
+    if ((min != null && valor < min) || (max != null && valor > max)) {
+      _invalido();
+    }
+    return valor;
+  }
+
+  static int _centavosSaldo(dynamic valor) {
+    if (valor == null) return 0;
+    if (valor is! num || !valor.isFinite) _invalido();
+    return _paraCentavos(valor);
+  }
+
+  static int _centavosPositivo(dynamic valor) {
+    if (valor is! num || !valor.isFinite) _invalido();
+    final centavos = _paraCentavos(valor);
+    if (centavos <= 0) _invalido();
+    return centavos;
+  }
+
+  static DateTime _data(dynamic valor) {
+    if (valor is! String) _invalido();
+    final data = DateTime.tryParse(valor);
+    if (data == null) _invalido();
+    return DateTime(data.year, data.month, data.day);
+  }
+
+  static DateTime? _dataOpcional(dynamic valor) =>
+      valor == null ? null : _data(valor);
+
+  static TipoCategoria _tipoCategoriaBackup(dynamic valor) {
+    if (valor is! String) _invalido();
+    return switch (valor) {
+      'Despesa' => TipoCategoria.despesa,
+      'Receita' => TipoCategoria.receita,
+      _ => _invalido(),
+    };
+  }
+
+  static TipoLancamento _tipoLancamentoBackup(dynamic valor) {
+    if (valor is! String) _invalido();
+    return switch (valor) {
+      'Despesa' => TipoLancamento.despesa,
+      'Receita' => TipoLancamento.receita,
+      _ => _invalido(),
+    };
+  }
+
   /// Substitui todos os dados atuais pelos do arquivo.
   Future<void> restaurar(String json) async {
+    try {
+      await _restaurar(json);
+    } on RegraNegocioException {
+      rethrow;
+    } catch (_) {
+      throw RegraNegocioException(_mensagemInvalido);
+    }
+  }
+
+  Future<void> _restaurar(String json) async {
     final Map<String, dynamic> dados;
     try {
-      dados = jsonDecode(json) as Map<String, dynamic>;
+      final decodificado = jsonDecode(json);
+      if (decodificado is! Map<String, dynamic>) _invalido();
+      dados = decodificado;
+    } on RegraNegocioException {
+      rethrow;
     } catch (_) {
-      throw RegraNegocioException('Arquivo de backup inválido.');
-    }
-    if (dados['versao'] != 1) {
-      throw RegraNegocioException('Versão de backup não suportada.');
+      _invalido();
     }
 
-    final usuario = dados['usuario'] as Map<String, dynamic>?;
+    final versao = dados['versao'];
+    if (versao != 1) {
+      if (versao is int) {
+        throw RegraNegocioException('Versão de backup não suportada.');
+      }
+      _invalido();
+    }
+
+    // Valida e normaliza tudo antes de mexer no banco.
+    final usuarioRaw = dados['usuario'];
+    final usuario = usuarioRaw == null ? null : _mapa(usuarioRaw);
+    final nomeExibicaoUsuario = usuario == null
+        ? null
+        : (_textoOpcional(usuario['nomeExibicao']) ?? 'Usuário');
+    final emailUsuario = usuario == null
+        ? null
+        : (_textoOpcional(usuario['email']) ?? '');
+
+    final contasDados = <({String nome, int saldoInicial, bool arquivada})>[];
+    for (final c in _listaMapas(dados['contas'])) {
+      contasDados.add((
+        nome: _nomeObrigatorio(c['nome']),
+        saldoInicial: _centavosSaldo(c['saldoInicial']),
+        arquivada: _boolOpcional(c['arquivada'], padrao: false),
+      ));
+    }
+    final nomesContas = {for (final c in contasDados) c.nome};
+
+    final cartoesDados =
+        <
+          ({
+            String nome,
+            String cor,
+            bool arquivado,
+            int? diaFechamento,
+            int? diaVencimento,
+          })
+        >[];
+    for (final c in _listaMapas(dados['cartoes'])) {
+      cartoesDados.add((
+        nome: _nomeObrigatorio(c['nome']),
+        cor: _textoOpcional(c['corIcone']) ?? '#f97316',
+        arquivado: _boolOpcional(c['arquivado'], padrao: false),
+        diaFechamento: _inteiroOpcional(c['diaFechamento'], min: 1, max: 31),
+        diaVencimento: _inteiroOpcional(c['diaVencimento'], min: 1, max: 31),
+      ));
+    }
+    final nomesCartoes = {for (final c in cartoesDados) c.nome};
+
+    final categoriasDados =
+        <
+          ({
+            String nome,
+            TipoCategoria tipo,
+            String icone,
+            String cor,
+            String? paiNome,
+            bool arquivada,
+            bool ehPadrao,
+          })
+        >[];
+    for (final c in _listaMapas(dados['categorias'])) {
+      categoriasDados.add((
+        nome: _nomeObrigatorio(c['nome']),
+        tipo: _tipoCategoriaBackup(c['tipo']),
+        icone: _textoOpcional(c['icone']) ?? 'bi-tag',
+        cor: _textoOpcional(c['corIcone']) ?? '#6366f1',
+        paiNome: _textoOpcional(c['categoriaPaiNome']),
+        arquivada: _boolOpcional(c['arquivada'], padrao: false),
+        ehPadrao: _boolOpcional(c['ehPadrao'], padrao: false),
+      ));
+    }
+    final catIdxPorChave = <(TipoCategoria, String, String), int>{};
+    for (var i = 0; i < categoriasDados.length; i++) {
+      final c = categoriasDados[i];
+      final chave = (c.tipo, c.paiNome ?? '', c.nome);
+      if (catIdxPorChave.containsKey(chave)) _invalido();
+      catIdxPorChave[chave] = i;
+    }
+    for (final c in categoriasDados.where((c) => c.paiNome != null)) {
+      if (!catIdxPorChave.containsKey((c.tipo, '', c.paiNome!))) _invalido();
+    }
+
+    int? resolverCategoria(Map<String, dynamic> l, TipoLancamento tipo) {
+      final nome = _textoOpcional(l['categoriaNome']);
+      if (nome == null) return null;
+      if (nome.trim().isEmpty) _invalido();
+      final paiNome = _textoOpcional(l['categoriaPaiNome']);
+      final tipoRaw = l['categoriaTipo'];
+      if (tipoRaw != null) {
+        final tipoCat = _tipoCategoriaBackup(tipoRaw);
+        final idx = catIdxPorChave[(tipoCat, paiNome ?? '', nome)];
+        if (idx == null) _invalido();
+        return idx;
+      }
+      // Backups antigos não têm tipo/pai da categoria no lançamento.
+      final tipoLanc = tipo == TipoLancamento.despesa
+          ? TipoCategoria.despesa
+          : TipoCategoria.receita;
+      int? achouDoTipo;
+      int? achouQualquer;
+      for (var i = 0; i < categoriasDados.length; i++) {
+        final c = categoriasDados[i];
+        if (c.nome != nome) continue;
+        achouQualquer ??= i;
+        if (c.tipo == tipoLanc) {
+          achouDoTipo = i;
+          break;
+        }
+      }
+      final idx = achouDoTipo ?? achouQualquer;
+      if (idx == null) _invalido();
+      return idx;
+    }
+
+    final lancamentosDados =
+        <
+          ({
+            String descricao,
+            int? parcela,
+            int? serie,
+            int valor,
+            DateTime data,
+            TipoLancamento tipo,
+            String? contaNome,
+            String? cartaoNome,
+            int? categoriaIdx,
+            String? observacao,
+            bool confirmado,
+            bool despesaFixa,
+            int? parcelas,
+            DateTime? fatura,
+          })
+        >[];
+    for (final l in _listaMapas(dados['lancamentos'])) {
+      final tipoRaw = l['tipo'];
+      if (tipoRaw is! String) _invalido();
+      // Transferências (sistema web antigo) não existem mais; não afetam totais.
+      if (tipoRaw == 'Transferencia') continue;
+      final tipo = _tipoLancamentoBackup(tipoRaw);
+      final descricaoRaw = l['descricao'];
+      if (descricaoRaw is! String) _invalido();
+      final valor = _centavosPositivo(l['valor']);
+      final data = _data(l['data']);
+      final contaNome = _textoOpcional(l['contaNome']);
+      final cartaoNome = _textoOpcional(l['cartaoNome']);
+      if (contaNome != null && !nomesContas.contains(contaNome)) _invalido();
+      if (cartaoNome != null && !nomesCartoes.contains(cartaoNome)) _invalido();
+      if (contaNome == null && cartaoNome == null) _invalido();
+      final categoriaIdx = resolverCategoria(l, tipo);
+      final observacao = _textoOpcional(l['observacao']);
+      final confirmado = _boolOpcional(l['confirmado'], padrao: true);
+      final despesaFixa = _boolOpcional(l['despesaFixa'], padrao: false);
+      final parcelas = _inteiroOpcional(l['parcelas'], min: 1, max: 120);
+      final serie = _inteiroOpcional(l['serie'], min: 1);
+      final fatura = _dataOpcional(l['fatura']);
+      final (descricao, parcela) = serie == null
+          ? (descricaoRaw, null)
+          : separarParcela(descricaoRaw, parcelas);
+      lancamentosDados.add((
+        descricao: descricao,
+        parcela: parcela,
+        serie: serie,
+        valor: valor,
+        data: data,
+        tipo: tipo,
+        contaNome: contaNome,
+        cartaoNome: cartaoNome,
+        categoriaIdx: categoriaIdx,
+        observacao: observacao,
+        confirmado: confirmado,
+        despesaFixa: despesaFixa,
+        parcelas: parcelas,
+        fatura: fatura,
+      ));
+    }
+
+    final excluidasDados = <({int serie, String mes, bool proximos})>[];
+    final regexMes = RegExp(r'^\d{4}-(0[1-9]|1[0-2])$');
+    for (final e in _listaMapas(dados['recorrenciasExcluidas'])) {
+      final serie = _inteiroOpcional(e['serie'], min: 1);
+      final mes = e['mes'];
+      if (serie == null || mes is! String || !regexMes.hasMatch(mes)) {
+        _invalido();
+      }
+      excluidasDados.add((
+        serie: serie,
+        mes: mes,
+        proximos: _boolOpcional(e['proximos'], padrao: false),
+      ));
+    }
 
     await db.transaction((txn) async {
       await txn.delete('lancamentos');
@@ -140,112 +433,130 @@ class BackupServico {
 
       if (usuario != null) {
         await txn.update('usuario', {
-          'nome_exibicao': usuario['nomeExibicao'] ?? 'Usuário',
-          'email': usuario['email'] ?? '',
+          'nome_exibicao': nomeExibicaoUsuario ?? 'Usuário',
+          'email': emailUsuario ?? '',
         });
       }
 
-      final contas = <String, int>{};
-      for (final c in (dados['contas'] as List? ?? [])) {
-        contas[c['nome']] = await txn.insert(
-          'contas',
-          Conta(
-            nome: c['nome'],
-            saldoInicial: _paraCentavos(c['saldoInicial'] ?? 0),
-            arquivada: c['arquivada'] == true,
-          ).paraMapa(),
-        );
+      final contasIds = <String, int>{};
+      if (contasDados.isNotEmpty) {
+        final batch = txn.batch();
+        for (final c in contasDados) {
+          batch.insert(
+            'contas',
+            Conta(
+              nome: c.nome,
+              saldoInicial: c.saldoInicial,
+              arquivada: c.arquivada,
+            ).paraMapa(),
+          );
+        }
+        final resultados = await batch.commit();
+        for (var i = 0; i < contasDados.length; i++) {
+          contasIds[contasDados[i].nome] = resultados[i] as int;
+        }
       }
 
-      final cartoes = <String, int>{};
-      for (final c in (dados['cartoes'] as List? ?? [])) {
-        cartoes[c['nome']] = await txn.insert(
-          'cartoes',
-          Cartao(
-            nome: c['nome'],
-            cor: c['corIcone'] ?? '#f97316',
-            arquivado: c['arquivado'] == true,
-            diaFechamento: c['diaFechamento'],
-            diaVencimento: c['diaVencimento'],
-          ).paraMapa(),
-        );
+      final cartoesIds = <String, int>{};
+      if (cartoesDados.isNotEmpty) {
+        final batch = txn.batch();
+        for (final c in cartoesDados) {
+          batch.insert(
+            'cartoes',
+            Cartao(
+              nome: c.nome,
+              cor: c.cor,
+              arquivado: c.arquivado,
+              diaFechamento: c.diaFechamento,
+              diaVencimento: c.diaVencimento,
+            ).paraMapa(),
+          );
+        }
+        final resultados = await batch.commit();
+        for (var i = 0; i < cartoesDados.length; i++) {
+          cartoesIds[cartoesDados[i].nome] = resultados[i] as int;
+        }
       }
 
-      final categorias = <String, int>{};
-      final listaCats = (dados['categorias'] as List? ?? [])
-          .cast<Map<String, dynamic>>();
-      Categoria deJson(Map<String, dynamic> c, int? paiId) => Categoria(
-        nome: c['nome'],
-        tipo: TipoCategoria.deNomeBackup(c['tipo']),
-        icone: c['icone'] ?? 'bi-tag',
-        cor: c['corIcone'] ?? '#6366f1',
-        paiId: paiId,
-        arquivada: c['arquivada'] == true,
-        ehPadrao: c['ehPadrao'] == true,
-      );
-      for (final c in listaCats.where((c) => c['categoriaPaiNome'] == null)) {
-        categorias[c['nome']] = await txn.insert(
-          'categorias',
-          deJson(c, null).paraMapa(),
-        );
-      }
-      for (final c in listaCats.where((c) => c['categoriaPaiNome'] != null)) {
-        final paiId = categorias[c['categoriaPaiNome']];
-        categorias[c['nome']] = await txn.insert(
-          'categorias',
-          deJson(c, paiId).paraMapa(),
-        );
-      }
-
-      int? achar(Map<String, int> mapa, dynamic nome) =>
-          nome == null ? null : mapa[nome];
-
-      for (final l
-          in (dados['lancamentos'] as List? ?? [])
-              .cast<Map<String, dynamic>>()) {
-        // Transferências (sistema web antigo) não existem mais; não afetam totais.
-        if (l['tipo'] == 'Transferencia') continue;
-        final data = DateTime.parse(l['data'] as String);
-        // Backup deste app traz a série: separa já o "(n/total)". Sem ela
-        // (versões antigas, sistema web, conversor), [Banco.atribuirSeries]
-        // agrupa depois.
-        final serie = l['serie'] as int?;
-        final (descricao, parcela) = serie == null
-            ? (l['descricao'] as String, null)
-            : separarParcela(l['descricao'] as String, l['parcelas'] as int?);
-        await txn.insert(
-          'lancamentos',
-          Lancamento(
-            descricao: descricao,
-            parcela: parcela,
-            serie: serie,
-            valor: _paraCentavos(l['valor']),
-            data: DateTime(data.year, data.month, data.day),
-            tipo: TipoLancamento.deNomeBackup(l['tipo']),
-            contaId: achar(contas, l['contaNome']),
-            cartaoId: achar(cartoes, l['cartaoNome']),
-            categoriaId: achar(categorias, l['categoriaNome']),
-            observacao: l['observacao'],
-            confirmado: l['confirmado'] != false,
-            despesaFixa: l['despesaFixa'] == true,
-            parcelas: l['parcelas'],
-            fatura: l['fatura'] == null
-                ? null
-                : DateTime.parse(l['fatura'] as String),
-          ).paraMapa(),
-        );
+      final categoriaIds = List<int?>.filled(categoriasDados.length, null);
+      Future<void> inserirCategorias({required bool pais}) async {
+        final indices = <int>[
+          for (var i = 0; i < categoriasDados.length; i++)
+            if ((categoriasDados[i].paiNome == null) == pais) i,
+        ];
+        if (indices.isEmpty) return;
+        final batch = txn.batch();
+        for (final i in indices) {
+          final c = categoriasDados[i];
+          int? paiId;
+          if (c.paiNome != null) {
+            final paiIdx = catIdxPorChave[(c.tipo, '', c.paiNome!)];
+            if (paiIdx == null) _invalido();
+            paiId = categoriaIds[paiIdx];
+          }
+          batch.insert(
+            'categorias',
+            Categoria(
+              nome: c.nome,
+              tipo: c.tipo,
+              icone: c.icone,
+              cor: c.cor,
+              paiId: paiId,
+              arquivada: c.arquivada,
+              ehPadrao: c.ehPadrao,
+            ).paraMapa(),
+          );
+        }
+        final resultados = await batch.commit();
+        for (var k = 0; k < indices.length; k++) {
+          categoriaIds[indices[k]] = resultados[k] as int;
+        }
       }
 
-      for (final e
-          in (dados['recorrenciasExcluidas'] as List? ?? [])
-              .cast<Map<String, dynamic>>()) {
-        await txn.insert('recorrencias_excluidas', {
-          'serie': e['serie'],
-          'mes': e['mes'],
-          'proximos': e['proximos'] == true ? 1 : 0,
-        });
+      await inserirCategorias(pais: true);
+      await inserirCategorias(pais: false);
+
+      if (lancamentosDados.isNotEmpty) {
+        final batch = txn.batch();
+        for (final l in lancamentosDados) {
+          batch.insert(
+            'lancamentos',
+            Lancamento(
+              descricao: l.descricao,
+              parcela: l.parcela,
+              serie: l.serie,
+              valor: l.valor,
+              data: l.data,
+              tipo: l.tipo,
+              contaId: l.contaNome == null ? null : contasIds[l.contaNome],
+              cartaoId: l.cartaoNome == null ? null : cartoesIds[l.cartaoNome],
+              categoriaId: l.categoriaIdx == null
+                  ? null
+                  : categoriaIds[l.categoriaIdx!],
+              observacao: l.observacao,
+              confirmado: l.confirmado,
+              despesaFixa: l.despesaFixa,
+              parcelas: l.parcelas,
+              fatura: l.fatura,
+            ).paraMapa(),
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+
+      if (excluidasDados.isNotEmpty) {
+        final batch = txn.batch();
+        for (final e in excluidasDados) {
+          batch.insert('recorrencias_excluidas', {
+            'serie': e.serie,
+            'mes': e.mes,
+            'proximos': e.proximos ? 1 : 0,
+          });
+        }
+        await batch.commit(noResult: true);
       }
       await Banco.atribuirSeries(txn);
     });
+    Repositorio.invalidarCacheRecorrencias(db);
   }
 }

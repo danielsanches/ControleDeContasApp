@@ -13,6 +13,20 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+val allowDebugSignRelease =
+    (project.findProperty("allowDebugSignRelease") as String?)?.toBoolean() == true
+val tarefasPedidas = gradle.startParameter.taskNames.map { it.lowercase() }
+val buildReleasePedido = tarefasPedidas.any {
+    it.contains("release") || it.contains("bundle")
+}
+if (!keystorePropertiesFile.exists() && buildReleasePedido && !allowDebugSignRelease) {
+    throw GradleException(
+        "Build release requer android/key.properties com a chave de release. " +
+            "Para build local (AppServer/F-Droid) com chave debug, use " +
+            "-PallowDebugSignRelease=true."
+    )
+}
+
 android {
     namespace = "br.com.contas.contas_simples"
     compileSdk = flutter.compileSdkVersion
@@ -56,6 +70,8 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

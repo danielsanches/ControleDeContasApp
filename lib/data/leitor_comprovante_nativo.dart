@@ -4,6 +4,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 
 import 'leitor_comprovante.dart';
+import 'temporarios.dart';
 
 /// Leitor OCR 100% offline no Android usando Google ML Kit Text Recognition.
 class LeitorComprovanteNativo implements LeitorComprovante {
@@ -35,18 +36,27 @@ class LeitorComprovanteNativo implements LeitorComprovante {
       maxWidth: 2048,
     );
     if (foto == null) return null;
-    return _processarCaminho(foto.path);
+    try {
+      return await _processarCaminho(foto.path);
+    } finally {
+      await removerArquivoSeExistir(foto.path);
+    }
   }
 
   @override
   Future<String?> recuperarTextoPendente() async {
     if (!suportado) return null;
+    String? caminho;
     try {
       final lost = await _picker.retrieveLostData();
-      if (lost.isEmpty || lost.file == null) return null;
-      return await _processarCaminho(lost.file!.path);
+      final arquivo = lost.file;
+      if (lost.isEmpty || arquivo == null) return null;
+      caminho = arquivo.path;
+      return await _processarCaminho(caminho);
     } catch (_) {
       return null;
+    } finally {
+      if (caminho != null) await removerArquivoSeExistir(caminho);
     }
   }
 }

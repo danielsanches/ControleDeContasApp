@@ -11,13 +11,17 @@ import 'package:share_plus/share_plus.dart';
 import '../data/backup_automatico.dart';
 import '../data/destino_plataforma.dart';
 import '../data/repositorio.dart';
+import '../data/temporarios.dart';
 import '../viewmodel/backup_viewmodel.dart';
 import 'tema.dart';
 import 'util.dart';
 
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key, this.viewModel});
+  const BackupPage({super.key, this.viewModel, this.lerBackup});
   final BackupViewModel? viewModel;
+
+  /// Permite substituir o seletor de arquivo em testes.
+  final Future<List<int>?> Function()? lerBackup;
 
   @override
   State<BackupPage> createState() => _BackupPageState();
@@ -83,31 +87,49 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _compartilhar() => _executar(() async {
     final json = await _vm.exportarJson();
     final dir = await getTemporaryDirectory();
+    await limparBackupsTemporarios(dir);
     final arquivo = File('${dir.path}/${_vm.gerarNomeArquivo()}');
-    await arquivo.writeAsString(json);
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(arquivo.path, mimeType: 'application/json')],
-        subject: 'Backup Contas Simples',
-      ),
-    );
+    try {
+      await arquivo.writeAsString(json);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(arquivo.path, mimeType: 'application/json')],
+          subject: 'Backup Contas Simples',
+        ),
+      );
+    } finally {
+      await limparBackupsTemporarios(dir);
+    }
   });
 
-  Future<void> _restaurar() => _executar(() async {
-    final escolhido = await FilePicker.pickFile();
-    if (escolhido == null) return;
-    final bytes = await escolhido.readAsBytes();
-    if (!mounted) return;
+  Future<void> _restaurar() async {
+    final List<int>? bytes;
+    try {
+      if (widget.lerBackup != null) {
+        bytes = await widget.lerBackup!();
+      } else {
+        final escolhido = await FilePicker.pickFile();
+        if (escolhido == null) return;
+        bytes = await escolhido.readAsBytes();
+      }
+    } catch (e) {
+      if (mounted) mostrarMensagem(context, 'Falha: $e', erro: true);
+      return;
+    }
+    if (bytes == null || !mounted) return;
+    final dados = bytes;
     final ok = await confirmar(
       context,
       'Restaurar backup',
       'Isso substituirá todos os dados atuais pelos do arquivo. Continuar?',
       acao: 'Restaurar',
     );
-    if (!ok) return;
-    await _vm.restaurarJson(utf8.decode(bytes));
-    if (mounted) mostrarMensagem(context, 'Backup restaurado com sucesso.');
-  });
+    if (!ok || !mounted) return;
+    await _executar(() async {
+      await _vm.restaurarJson(utf8.decode(dados));
+      if (mounted) mostrarMensagem(context, 'Backup restaurado com sucesso.');
+    });
+  }
 
   Widget _cartaoAutomatico(EstadoBackupAuto e) {
     final ultimo = e.ultimo == null

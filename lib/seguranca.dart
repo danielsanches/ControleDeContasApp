@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'data/repositorio.dart';
@@ -15,11 +16,14 @@ class Seguranca extends ChangeNotifier {
     VerificaSuporte? suportado,
     this.tempoDeCarencia = const Duration(seconds: 15),
     bool? plataformaSuportada,
-  })  : _autenticador = autenticador ?? _autenticarNoAparelho,
-        _suportado = suportado ?? _aparelhoSuportado,
-        plataformaSuportada = plataformaSuportada ?? !kIsWeb;
+  }) : _autenticador = autenticador ?? _autenticarNoAparelho,
+       _suportado = suportado ?? _aparelhoSuportado,
+       plataformaSuportada = plataformaSuportada ?? !kIsWeb;
 
   static const _chave = 'biometria';
+  static const _canal = MethodChannel(
+    'br.com.contas.contas_simples/dispositivo',
+  );
 
   final Repositorio _repo;
   final Autenticador _autenticador;
@@ -50,11 +54,19 @@ class Seguranca extends ChangeNotifier {
     return await auth.isDeviceSupported() || await auth.canCheckBiometrics;
   }
 
+  Future<void> _protegerTela(bool ativo) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _canal.invokeMethod('protecaoTela', {'ativo': ativo});
+    } catch (_) {}
+  }
+
   /// Lê a preferência salva; se ativa, o app já abre bloqueado.
   Future<void> carregar() async {
     final salvo = await _repo.obterPreferencia(_chave);
     _ativo = plataformaSuportada && salvo == '1';
     _bloqueado = _ativo;
+    await _protegerTela(_ativo);
     notifyListeners();
   }
 
@@ -82,18 +94,22 @@ class Seguranca extends ChangeNotifier {
     await _repo.salvarPreferencia(_chave, '1');
     _ativo = true;
     _bloqueado = false;
+    await _protegerTela(true);
     notifyListeners();
     return null;
   }
 
   /// Desliga o bloqueio, exigindo a biometria. Devolve mensagem de erro ou null.
   Future<String?> desativar() async {
-    if (!await _autenticar('Confirme sua identidade para desativar o bloqueio')) {
+    if (!await _autenticar(
+      'Confirme sua identidade para desativar o bloqueio',
+    )) {
       return 'Autenticação não confirmada.';
     }
     await _repo.salvarPreferencia(_chave, '0');
     _ativo = false;
     _bloqueado = false;
+    await _protegerTela(false);
     notifyListeners();
     return null;
   }
