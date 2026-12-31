@@ -206,13 +206,23 @@ class LancamentoFormViewModel extends BaseViewModel {
           }
         }
       }
-      if (e.categoriaId != null && !cats.any((c) => c.id == e.categoriaId)) {
-        final todas = await _repo.listarTodasCategorias();
-        final cat = todas.where((c) => c.id == e.categoriaId).firstOrNull;
-        if (cat != null) {
-          cats.add(cat);
-          if (cat.paiId != null && !cats.any((c) => c.id == cat.paiId)) {
-            final pai = todas.where((c) => c.id == cat.paiId).firstOrNull;
+      if (e.categoriaId != null) {
+        final atual = cats.where((c) => c.id == e.categoriaId).firstOrNull;
+        final faltaPai =
+            atual?.paiId != null && !cats.any((c) => c.id == atual!.paiId);
+        if (atual == null || faltaPai) {
+          final todas = await _repo.listarTodasCategorias();
+          if (atual == null) {
+            final cat = todas.where((c) => c.id == e.categoriaId).firstOrNull;
+            if (cat != null) {
+              cats.add(cat);
+              if (cat.paiId != null && !cats.any((c) => c.id == cat.paiId)) {
+                final pai = todas.where((c) => c.id == cat.paiId).firstOrNull;
+                if (pai != null) cats.add(pai);
+              }
+            }
+          } else if (faltaPai) {
+            final pai = todas.where((c) => c.id == atual.paiId).firstOrNull;
             if (pai != null) cats.add(pai);
           }
         }

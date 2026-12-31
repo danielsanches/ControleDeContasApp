@@ -709,15 +709,15 @@ class Repositorio {
     bool proximos = false,
     bool manterFaturaInformada = false,
   }) async {
-    await db.transaction((txn) async {
-      await _salvarLancamentoNaTransacao(
+    final mexeEmFixa = await db.transaction((txn) async {
+      return _salvarLancamentoNaTransacao(
         txn,
         model,
         proximos: proximos,
         manterFaturaInformada: manterFaturaInformada,
       );
     });
-    invalidarRecorrencias();
+    if (mexeEmFixa) invalidarRecorrencias();
   }
 
   /// Salva em uma única transação, devolvendo o lançamento repetido (sem
@@ -728,6 +728,7 @@ class Repositorio {
     bool manterFaturaInformada = false,
   }) async {
     Lancamento? duplicado;
+    var mexeEmFixa = false;
     final totalParcelas = model.parcelas ?? 1;
     final valorComparado = totalParcelas > 1
         ? _valorDaParcela(model.valor, 1, totalParcelas)
@@ -743,7 +744,7 @@ class Repositorio {
         );
         if (duplicado != null) return;
       }
-      await _salvarLancamentoNaTransacao(
+      mexeEmFixa = await _salvarLancamentoNaTransacao(
         txn,
         model,
         proximos: proximos,
@@ -751,16 +752,17 @@ class Repositorio {
       );
     });
     if (duplicado != null) return duplicado;
-    invalidarRecorrencias();
+    if (mexeEmFixa) invalidarRecorrencias();
     return null;
   }
 
-  Future<void> _salvarLancamentoNaTransacao(
+  Future<bool> _salvarLancamentoNaTransacao(
     DatabaseExecutor txn,
     Lancamento model, {
     bool proximos = false,
     bool manterFaturaInformada = false,
   }) async {
+    var mexeEmFixa = model.despesaFixa;
     final cartoes = await _cartoesPorId(txn);
     if (model.id != null) {
       final antigo = await txn.query(
@@ -771,6 +773,7 @@ class Repositorio {
       final anterior = antigo.isEmpty
           ? null
           : Lancamento.deMapa(antigo.first);
+      if (anterior?.despesaFixa == true) mexeEmFixa = true;
       final atual = _normalizarPagamento(model.copiar());
       final ehParcela =
           (anterior != null &&
@@ -888,6 +891,7 @@ class Repositorio {
       _definirFatura(l, cartoes);
       await txn.insert('lancamentos', l.paraMapa());
     }
+    return mexeEmFixa;
   }
 
   /// Regras de origem do pagamento (conta x cartão) por tipo.
@@ -1201,7 +1205,7 @@ class Repositorio {
         mesExcluido: mesExcluido,
       );
     });
-    invalidarRecorrencias();
+    if (mov.serie != null) invalidarRecorrencias();
     return mov;
   }
 
@@ -1230,20 +1234,20 @@ class Repositorio {
         );
       }
     });
-    invalidarRecorrencias();
+    if (mov.serie != null) invalidarRecorrencias();
   }
 
   /// Exclui o lançamento. Com [proximos], também as ocorrências seguintes
   /// (fixo ou parcelas). Num fixo, a exclusão fica registrada para o mês (ou,
   /// com [proximos], a série dali em diante) não ser recriado.
   Future<void> excluirLancamento(int id, {bool proximos = false}) async {
-    await db.transaction((txn) async {
+    final eraFixa = await db.transaction((txn) async {
       final r = await txn.query(
         'lancamentos',
         where: 'id = ?',
         whereArgs: [id],
       );
-      if (r.isEmpty) return;
+      if (r.isEmpty) return false;
       final l = Lancamento.deMapa(r.first);
       if (proximos) {
         final seguintes = await _posteriores(txn, l);
@@ -1259,8 +1263,9 @@ class Repositorio {
         await _registrarExclusao(txn, l, l.dataEfetiva, proximos: proximos);
       }
       await txn.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
+      return l.despesaFixa;
     });
-    invalidarRecorrencias();
+    if (eraFixa) invalidarRecorrencias();
   }
 
   Future<void> alternarPagamento(int id) => db.rawUpdate(
