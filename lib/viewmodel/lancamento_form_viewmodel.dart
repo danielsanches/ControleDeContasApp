@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../app.dart';
@@ -15,21 +17,25 @@ class FonteLancamento {
       cartaoId = null,
       cartao = null,
       nome = c.nome,
-      ehCartao = false;
+      ehCartao = false,
+      arquivado = c.arquivada;
 
   FonteLancamento.cartao(Cartao c)
     : contaId = null,
       cartaoId = c.id,
       cartao = c,
       nome = c.nome,
-      ehCartao = true;
+      ehCartao = true,
+      arquivado = c.arquivado;
 
   final int? contaId;
   final int? cartaoId;
   final Cartao? cartao;
   final String nome;
   final bool ehCartao;
+  final bool arquivado;
 
+  String get rotulo => arquivado ? '$nome (arquivado)' : nome;
   String get chave => ehCartao ? 'cartao:$cartaoId' : 'conta:$contaId';
 }
 
@@ -43,7 +49,8 @@ class LancamentoFormViewModel extends BaseViewModel {
     DateTime Function()? agora,
   }) : _repo = repo ?? app.repo,
        _assistente =
-           assistente ?? (repo != null ? AssistenteLocal(repo) : app.assistente),
+           assistente ??
+           (repo != null ? AssistenteLocal(repo) : app.assistente),
        _aoAlterarDados = aoAlterarDados ?? app.notificar,
        _agora = agora ?? DateTime.now,
        _tipo = existente?.tipo ?? tipo ?? TipoLancamento.despesa,
@@ -69,8 +76,10 @@ class LancamentoFormViewModel extends BaseViewModel {
   List<Conta> _contas = const [];
   List<Cartao> _cartoes = const [];
   List<Categoria> _categorias = const [];
-  List<Lancamento> _recentes = const [];
   SugestaoHistorico? _sugestao;
+  Timer? _timerSugestao;
+  Completer<void>? _aguardandoSugestao;
+  int _versaoSugestao = 0;
   bool _pronto = false;
   bool _salvando = false;
 
@@ -91,7 +100,8 @@ class LancamentoFormViewModel extends BaseViewModel {
   bool get leituraCupomDisponivel => _assistente.leituraCupomDisponivel;
   SugestaoHistorico? get sugestao => _sugestao;
 
-  String get titulo => '${edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';
+  String get titulo =>
+      '${edicao ? 'Editar' : 'Nova'} ${_tipo.nome.toLowerCase()}';
 
   /// Receita só entra em conta; despesa aceita também cartão.
   List<FonteLancamento> get fontesOrigem => _tipo == TipoLancamento.receita
@@ -169,10 +179,45 @@ class LancamentoFormViewModel extends BaseViewModel {
 
   @override
   Future<void> carregar() async {
-    final contas = await _repo.listarContas();
-    final cartoes = await _repo.listarCartoes(incluirArquivados: false);
-    final cats = await _repo.listarTodasCategoriasAtivas();
+    final contas = (await _repo.listarContas()).toList();
+    final cartoes = (await _repo.listarCartoes(incluirArquivados: false))
+        .toList();
+    final cats = (await _repo.listarTodasCategoriasAtivas()).toList();
     final e = existente;
+
+    if (e != null) {
+      // Na edição, mantém visíveis a conta, o cartão e a categoria históricos
+      // mesmo que já tenham sido arquivados.
+      if (e.contaId != null && !contas.any((c) => c.id == e.contaId)) {
+        final todas = await _repo.listarContas(incluirArquivadas: true);
+        for (final c in todas) {
+          if (c.id == e.contaId) {
+            contas.add(c);
+            break;
+          }
+        }
+      }
+      if (e.cartaoId != null && !cartoes.any((c) => c.id == e.cartaoId)) {
+        final todos = await _repo.listarCartoes();
+        for (final c in todos) {
+          if (c.id == e.cartaoId) {
+            cartoes.add(c);
+            break;
+          }
+        }
+      }
+      if (e.categoriaId != null && !cats.any((c) => c.id == e.categoriaId)) {
+        final todas = await _repo.listarTodasCategorias();
+        final cat = todas.where((c) => c.id == e.categoriaId).firstOrNull;
+        if (cat != null) {
+          cats.add(cat);
+          if (cat.paiId != null && !cats.any((c) => c.id == cat.paiId)) {
+            final pai = todas.where((c) => c.id == cat.paiId).firstOrNull;
+            if (pai != null) cats.add(pai);
+          }
+        }
+      }
+    }
 
     _contas = contas;
     _cartoes = cartoes;
@@ -196,9 +241,6 @@ class LancamentoFormViewModel extends BaseViewModel {
           : (contaId != null ? 'conta:$contaId' : null);
     }
     _origem ??= fontesOrigem.isNotEmpty ? fontesOrigem.first.chave : null;
-    if (e == null && _assistente.ativo.value) {
-      _recentes = await _assistente.listarRecentes(_data);
-    }
 
     if (descartado) return;
     _pronto = true;
@@ -274,6 +316,7 @@ class LancamentoFormViewModel extends BaseViewModel {
     } else {
       _parcelado = false;
     }
+    _cancelarSugestaoPendente();
     _sugestao = null;
     notificar();
   }
@@ -330,28 +373,61 @@ class LancamentoFormViewModel extends BaseViewModel {
     return res;
   }
 
-  Future<void> atualizarSugestao(String descricao) async {
+  void _cancelarSugestaoPendente() {
+    _timerSugestao?.cancel();
+    _timerSugestao = null;
+    _versaoSugestao++;
+    final aguardando = _aguardandoSugestao;
+    if (aguardando != null && !aguardando.isCompleted) {
+      aguardando.complete();
+    }
+    _aguardandoSugestao = null;
+  }
+
+  Future<void> atualizarSugestao(String descricao) {
+    _timerSugestao?.cancel();
+    final aguardandoAnterior = _aguardandoSugestao;
+    if (aguardandoAnterior != null && !aguardandoAnterior.isCompleted) {
+      aguardandoAnterior.complete();
+    }
+    _aguardandoSugestao = null;
+    final versao = ++_versaoSugestao;
+
     if (edicao || !_assistente.ativo.value) {
       if (_sugestao != null) {
         _sugestao = null;
         notificar();
       }
-      return;
+      return Future.value();
     }
-    final sug = await _assistente.sugerirPorDescricao(
-      descricao,
-      tipo: _tipo,
-      categorias: _categorias,
-      contas: _contas,
-      cartoes: _cartoes,
-    );
-    if (descartado) return;
-    final jaAplicada =
-        sug != null &&
-        (sug.categoriaId == null || sug.categoriaId == _categoriaId) &&
-        (sug.origemChave == null || sug.origemChave == _origem);
-    _sugestao = jaAplicada ? null : sug;
-    notificar();
+
+    final completer = Completer<void>();
+    _aguardandoSugestao = completer;
+    _timerSugestao = Timer(const Duration(milliseconds: 200), () async {
+      _timerSugestao = null;
+      try {
+        final sug = await _assistente.sugerirPorDescricao(
+          descricao,
+          tipo: _tipo,
+          categorias: _categorias,
+          contas: _contas,
+          cartoes: _cartoes,
+        );
+        if (descartado || versao != _versaoSugestao) return;
+        final jaAplicada =
+            sug != null &&
+            (sug.categoriaId == null || sug.categoriaId == _categoriaId) &&
+            (sug.origemChave == null || sug.origemChave == _origem);
+        _sugestao = jaAplicada ? null : sug;
+        notificar();
+      } finally {
+        if (!completer.isCompleted) completer.complete();
+        if (identical(_aguardandoSugestao, completer)) {
+          _aguardandoSugestao = null;
+        }
+      }
+    });
+    return completer.future;
   }
 
   void aplicarSugestao() {
@@ -365,17 +441,17 @@ class LancamentoFormViewModel extends BaseViewModel {
         fontesOrigem.any((f) => f.chave == sug.origemChave)) {
       _origem = sug.origemChave;
     }
+    _cancelarSugestaoPendente();
     _sugestao = null;
     notificar();
   }
 
-  Lancamento? buscarPossivelDuplicidade({
+  Future<Lancamento?> buscarPossivelDuplicidade({
     required String descricao,
     required int valorCentavos,
-  }) {
+  }) async {
     if (edicao || !_assistente.ativo.value) return null;
-    return AssistenteLocal.acharDuplicidadeEmLista(
-      _recentes,
+    return _assistente.buscarPossivelDuplicidade(
       tipo: _tipo,
       descricao: descricao,
       valorCentavos: valorCentavos,
@@ -385,16 +461,21 @@ class LancamentoFormViewModel extends BaseViewModel {
 
   Future<bool> precisaPerguntarEscopo() async {
     if (!edicao || existente?.id == null) return false;
-    return _repo.temOcorrenciasPosteriores(existente!.id!);
+    final e = existente!;
+    if (e.despesaFixa && e.serie != null) {
+      if (!await _repo.serieEncerrada(e.serie!)) return true;
+    }
+    return _repo.temOcorrenciasPosteriores(e.id!);
   }
 
-  Future<void> salvar({
+  Future<Lancamento?> _salvarInterno({
     required String descricao,
     required int valorCentavos,
     String? observacao,
     int? parcelas,
     bool proximos = false,
     bool criarOutra = false,
+    bool verificarDuplicidade = false,
   }) async {
     final fonte = acharFonte(_origem);
     final obs = observacao?.trim() ?? '';
@@ -422,19 +503,88 @@ class LancamentoFormViewModel extends BaseViewModel {
     _salvando = true;
     notificar();
     try {
-      await _repo.salvarLancamento(
-        l,
-        proximos: proximos,
-        manterFaturaInformada: manterFaturaManual,
-      );
+      if (verificarDuplicidade) {
+        final duplicado = await _repo.salvarLancamentoSeSemDuplicidade(
+          l,
+          proximos: proximos,
+          manterFaturaInformada: manterFaturaManual,
+        );
+        if (duplicado != null) return duplicado;
+      } else {
+        await _repo.salvarLancamento(
+          l,
+          proximos: proximos,
+          manterFaturaInformada: manterFaturaManual,
+        );
+      }
       _aoAlterarDados();
       if (criarOutra) {
         _confirmado = false;
-        _recentes = [..._recentes, l];
+        _fixa = false;
+        _parcelado = false;
+        _sugestao = null;
+        _cancelarSugestaoPendente();
       }
+      return null;
     } finally {
       _salvando = false;
       notificar();
     }
+  }
+
+  Future<void> salvar({
+    required String descricao,
+    required int valorCentavos,
+    String? observacao,
+    int? parcelas,
+    bool proximos = false,
+    bool criarOutra = false,
+  }) async {
+    await _salvarInterno(
+      descricao: descricao,
+      valorCentavos: valorCentavos,
+      observacao: observacao,
+      parcelas: parcelas,
+      proximos: proximos,
+      criarOutra: criarOutra,
+    );
+  }
+
+  /// Salva em uma transação só; se houver repetido, não grava e devolve o
+  /// lançamento encontrado para a tela confirmar. Com o assistente desligado,
+  /// grava direto (como [salvar]).
+  Future<Lancamento?> salvarVerificandoDuplicidade({
+    required String descricao,
+    required int valorCentavos,
+    String? observacao,
+    int? parcelas,
+    bool proximos = false,
+    bool criarOutra = false,
+  }) {
+    if (edicao || !_assistente.ativo.value) {
+      return _salvarInterno(
+        descricao: descricao,
+        valorCentavos: valorCentavos,
+        observacao: observacao,
+        parcelas: parcelas,
+        proximos: proximos,
+        criarOutra: criarOutra,
+      );
+    }
+    return _salvarInterno(
+      descricao: descricao,
+      valorCentavos: valorCentavos,
+      observacao: observacao,
+      parcelas: parcelas,
+      proximos: proximos,
+      criarOutra: criarOutra,
+      verificarDuplicidade: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _cancelarSugestaoPendente();
+    super.dispose();
   }
 }

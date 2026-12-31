@@ -164,7 +164,8 @@ class AssistenteLocal {
   /// Camada 2 (SLM local): sempre false em aparelhos com < 4 GB de RAM / não elegíveis.
   final ValueNotifier<bool> modeloLocalAtivo = ValueNotifier(false);
 
-  CapacidadeDispositivo _capacidade = const CapacidadeDispositivo.indisponivel();
+  CapacidadeDispositivo _capacidade =
+      const CapacidadeDispositivo.indisponivel();
   CapacidadeDispositivo get capacidade => _capacidade;
   MotorIaLocal get motor => _motor;
   LeitorComprovante get leitorComprovante => _leitorComprovante;
@@ -347,7 +348,8 @@ class AssistenteLocal {
       } else if (RegExp(r'\bpix\b').hasMatch(normCompleto)) {
         modalidade = ModalidadePagamentoCupom.aVista;
         resumoPagamento = 'Pago à vista (Pix)';
-      } else if (RegExp(r'debito|cartao\s+(de\s+)?debito').hasMatch(normCompleto)) {
+      } else if (RegExp(r'debito|cartao\s+(de\s+)?debito')
+          .hasMatch(normCompleto)) {
         modalidade = ModalidadePagamentoCupom.aVista;
         resumoPagamento = 'Pago à vista (Débito)';
       } else if (RegExp(r'\bdinheiro\b|\ba\s+vista\b').hasMatch(normCompleto)) {
@@ -411,8 +413,7 @@ class AssistenteLocal {
             'Você lê texto OCR de um cupom fiscal brasileiro. '
             'Responda APENAS um JSON válido com: "descricao" (nome curto do estabelecimento) '
             'e "categoria" (uma das categorias listadas ou null).',
-        prompt:
-            'Cupom:\n$recorte\n\nCategorias: [$nomesCats]\nJSON:',
+        prompt: 'Cupom:\n$recorte\n\nCategorias: [$nomesCats]\nJSON:',
         maxTokens: 90,
       );
       if (resposta != null) {
@@ -829,7 +830,9 @@ class AssistenteLocal {
     List<Categoria> existentes, {
     required TipoCategoria tipo,
   }) async {
-    final doTipo = existentes.where((c) => c.tipo == tipo && !c.arquivada).toList();
+    final doTipo = existentes
+        .where((c) => c.tipo == tipo && !c.arquivada)
+        .toList();
     final nomesNorm = doTipo.map((c) => _normalizar(c.nome)).toSet();
 
     const catalogoDespesas = [
@@ -923,7 +926,9 @@ class AssistenteLocal {
         .take(4)
         .toList();
 
-    final paisAtivos = doTipo.where((c) => c.paiId == null && c.id != null).toList();
+    final paisAtivos = doTipo
+        .where((c) => c.paiId == null && c.id != null)
+        .toList();
     final sugestoesSubs = _sugerirSubcategorias(
       pais: paisAtivos,
       nomesExistentes: nomesNorm,
@@ -992,73 +997,73 @@ class AssistenteLocal {
   }) {
     if (tipo != TipoCategoria.despesa || pais.isEmpty) return const [];
 
-    const modelos = <({
-      List<String> palavrasPai,
-      List<({String nome, String icone})> subs,
-    })>[
-      (
-        palavrasPai: ['carro', 'veiculo', 'veiculos', 'transporte', 'moto'],
-        subs: [
-          (nome: 'Combustível', icone: 'bi-fuel-pump'),
-          (nome: 'Manutenção', icone: 'bi-wrench'),
-          (nome: 'Seguro', icone: 'bi-umbrella'),
-          (nome: 'IPVA', icone: 'bi-receipt'),
-          (nome: 'Estacionamento', icone: 'bi-geo-alt'),
-        ],
-      ),
-      (
-        palavrasPai: ['casa', 'moradia', 'residencia'],
-        subs: [
-          (nome: 'Energia', icone: 'bi-lightbulb'),
-          (nome: 'Água', icone: 'bi-droplet'),
-          (nome: 'Internet', icone: 'bi-wifi'),
-          (nome: 'Condomínio', icone: 'bi-building'),
-          (nome: 'Manutenção da casa', icone: 'bi-tools'),
-        ],
-      ),
-      (
-        palavrasPai: ['alimentacao', 'comida'],
-        subs: [
-          (nome: 'Supermercado', icone: 'bi-cart3'),
-          (nome: 'Restaurante', icone: 'bi-egg-fried'),
-          (nome: 'Padaria', icone: 'bi-cup-hot'),
-          (nome: 'Delivery', icone: 'bi-bag'),
-        ],
-      ),
-      (
-        palavrasPai: ['saude'],
-        subs: [
-          (nome: 'Farmácia', icone: 'bi-capsule'),
-          (nome: 'Consultas', icone: 'bi-hospital'),
-          (nome: 'Exames', icone: 'bi-activity'),
-          (nome: 'Plano de saúde', icone: 'bi-heart-pulse'),
-        ],
-      ),
-      (
-        palavrasPai: ['educacao'],
-        subs: [
-          (nome: 'Cursos', icone: 'bi-mortarboard'),
-          (nome: 'Livros', icone: 'bi-book'),
-          (nome: 'Mensalidade', icone: 'bi-journal-text'),
-        ],
-      ),
-      (
-        palavrasPai: ['lazer'],
-        subs: [
-          (nome: 'Viagens', icone: 'bi-airplane'),
-          (nome: 'Passeios', icone: 'bi-balloon'),
-          (nome: 'Streaming', icone: 'bi-music-note-beamed'),
-        ],
-      ),
-      (
-        palavrasPai: ['pet', 'pets', 'animal', 'animais'],
-        subs: [
-          (nome: 'Ração', icone: 'bi-paw'),
-          (nome: 'Veterinário', icone: 'bi-heart-pulse'),
-          (nome: 'Banho e tosa', icone: 'bi-scissors'),
-        ],
-      ),
-    ];
+    const modelos =
+        <
+          ({List<String> palavrasPai, List<({String nome, String icone})> subs})
+        >[
+          (
+            palavrasPai: ['carro', 'veiculo', 'veiculos', 'transporte', 'moto'],
+            subs: [
+              (nome: 'Combustível', icone: 'bi-fuel-pump'),
+              (nome: 'Manutenção', icone: 'bi-wrench'),
+              (nome: 'Seguro', icone: 'bi-umbrella'),
+              (nome: 'IPVA', icone: 'bi-receipt'),
+              (nome: 'Estacionamento', icone: 'bi-geo-alt'),
+            ],
+          ),
+          (
+            palavrasPai: ['casa', 'moradia', 'residencia'],
+            subs: [
+              (nome: 'Energia', icone: 'bi-lightbulb'),
+              (nome: 'Água', icone: 'bi-droplet'),
+              (nome: 'Internet', icone: 'bi-wifi'),
+              (nome: 'Condomínio', icone: 'bi-building'),
+              (nome: 'Manutenção da casa', icone: 'bi-tools'),
+            ],
+          ),
+          (
+            palavrasPai: ['alimentacao', 'comida'],
+            subs: [
+              (nome: 'Supermercado', icone: 'bi-cart3'),
+              (nome: 'Restaurante', icone: 'bi-egg-fried'),
+              (nome: 'Padaria', icone: 'bi-cup-hot'),
+              (nome: 'Delivery', icone: 'bi-bag'),
+            ],
+          ),
+          (
+            palavrasPai: ['saude'],
+            subs: [
+              (nome: 'Farmácia', icone: 'bi-capsule'),
+              (nome: 'Consultas', icone: 'bi-hospital'),
+              (nome: 'Exames', icone: 'bi-activity'),
+              (nome: 'Plano de saúde', icone: 'bi-heart-pulse'),
+            ],
+          ),
+          (
+            palavrasPai: ['educacao'],
+            subs: [
+              (nome: 'Cursos', icone: 'bi-mortarboard'),
+              (nome: 'Livros', icone: 'bi-book'),
+              (nome: 'Mensalidade', icone: 'bi-journal-text'),
+            ],
+          ),
+          (
+            palavrasPai: ['lazer'],
+            subs: [
+              (nome: 'Viagens', icone: 'bi-airplane'),
+              (nome: 'Passeios', icone: 'bi-balloon'),
+              (nome: 'Streaming', icone: 'bi-music-note-beamed'),
+            ],
+          ),
+          (
+            palavrasPai: ['pet', 'pets', 'animal', 'animais'],
+            subs: [
+              (nome: 'Ração', icone: 'bi-paw'),
+              (nome: 'Veterinário', icone: 'bi-heart-pulse'),
+              (nome: 'Banho e tosa', icone: 'bi-scissors'),
+            ],
+          ),
+        ];
 
     final resultado = <SugestaoCategoria>[];
     for (final pai in pais) {
@@ -1162,13 +1167,12 @@ class AssistenteLocal {
 
     // 1) Tipo (receita x despesa)
     if (RegExp(
-      r'(^|\s)(recebi|recebido|salario|freela|freelance|rendimento|reembolso|pix recebido)(\s|$)',
-    ).hasMatch(normalizado) ||
+          r'(^|\s)(recebi|recebido|salario|freela|freelance|rendimento|reembolso|pix recebido)(\s|$)',
+        ).hasMatch(normalizado) ||
         RegExp(r'(^|\s)\+\s*(r\$\s*)?\d').hasMatch(normalizado)) {
       tipo = TipoLancamento.receita;
-    } else if (RegExp(
-      r'(^|\s)(paguei|gastei|comprei|despesa)(\s|$)',
-    ).hasMatch(normalizado)) {
+    } else if (RegExp(r'(^|\s)(paguei|gastei|comprei|despesa)(\s|$)')
+        .hasMatch(normalizado)) {
       tipo = TipoLancamento.despesa;
     }
 
@@ -1191,7 +1195,10 @@ class AssistenteLocal {
       }
     } else if (RegExp(r'\banteontem\b', caseSensitive: false).hasMatch(texto)) {
       data = baseHoje.subtract(const Duration(days: 2));
-      texto = texto.replaceAll(RegExp(r'\banteontem\b', caseSensitive: false), ' ');
+      texto = texto.replaceAll(
+        RegExp(r'\banteontem\b', caseSensitive: false),
+        ' ',
+      );
     } else if (RegExp(r'\bontem\b', caseSensitive: false).hasMatch(texto)) {
       data = baseHoje.subtract(const Duration(days: 1));
       texto = texto.replaceAll(RegExp(r'\bontem\b', caseSensitive: false), ' ');
@@ -1448,7 +1455,9 @@ class AssistenteLocal {
   /// Carrega lançamentos próximos a [referencia] (±30 dias) para checagem
   /// instantânea de duplicidade em memória ao tocar em Salvar.
   Future<List<Lancamento>> listarRecentes(DateTime referencia) async {
-    final inicio = formatarDataIso(referencia.subtract(const Duration(days: 30)));
+    final inicio = formatarDataIso(
+      referencia.subtract(const Duration(days: 30)),
+    );
     final fim = formatarDataIso(referencia.add(const Duration(days: 30)));
     final linhas = await _repo.db.query(
       'lancamentos',
@@ -1485,30 +1494,13 @@ class AssistenteLocal {
     required int valorCentavos,
     required DateTime data,
     int? ignorarId,
-  }) async {
-    final desc = descricao.trim().toLowerCase();
-    if (desc.isEmpty || valorCentavos <= 0) return null;
-
-    final inicio = formatarDataIso(data.subtract(const Duration(days: 1)));
-    final fim = formatarDataIso(data.add(const Duration(days: 1)));
-
-    final linhas = await _repo.db.query(
-      'lancamentos',
-      where:
-          'tipo = ? AND valor = ? AND LOWER(TRIM(descricao)) = ? AND data >= ? AND data <= ?${ignorarId != null ? ' AND id != ?' : ''}',
-      whereArgs: [
-        tipo.valor,
-        valorCentavos,
-        desc,
-        inicio,
-        fim,
-        ?ignorarId,
-      ],
-      limit: 1,
-    );
-    if (linhas.isEmpty) return null;
-    return Lancamento.deMapa(linhas.first);
-  }
+  }) => _repo.buscarPossivelDuplicidade(
+    tipo: tipo,
+    descricao: descricao,
+    valorCentavos: valorCentavos,
+    data: data,
+    ignorarId: ignorarId,
+  );
 
   // ---------- Pulso do mês amigável (estatística exata em centavos) ----------
 
@@ -1540,7 +1532,8 @@ class AssistenteLocal {
       final totalDias = diasNoMes(hoje.year, hoje.month);
       final esperadoAteHoje = (mediaAnterior * hoje.day) ~/ totalDias;
 
-      if (esperadoAteHoje > 0 && despesasAtual <= (esperadoAteHoje * 85) ~/ 100) {
+      if (esperadoAteHoje > 0 &&
+          despesasAtual <= (esperadoAteHoje * 85) ~/ 100) {
         return DicaMensal(
           titulo: 'Ritmo tranquilo',
           mensagem:
@@ -1715,23 +1708,8 @@ class AssistenteLocal {
         'moradia',
         'casa',
       ],
-      [
-        'cinema',
-        'netflix',
-        'spotify',
-        'show',
-        'viagem',
-        'bar',
-        'lazer',
-      ],
-      [
-        'salario',
-        'holerite',
-        'pagamento',
-        'freela',
-        'freelance',
-        'bonus',
-      ],
+      ['cinema', 'netflix', 'spotify', 'show', 'viagem', 'bar', 'lazer'],
+      ['salario', 'holerite', 'pagamento', 'freela', 'freelance', 'bonus'],
     ];
 
     for (final grupo in sinonimos) {

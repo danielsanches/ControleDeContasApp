@@ -9,8 +9,9 @@ import 'tema.dart';
 import 'util.dart';
 
 class LancamentosPage extends StatefulWidget {
-  const LancamentosPage({super.key, this.viewModel});
+  const LancamentosPage({super.key, this.viewModel, this.ativo = true});
   final LancamentosViewModel? viewModel;
+  final bool ativo;
 
   @override
   State<LancamentosPage> createState() => _LancamentosPageState();
@@ -25,7 +26,18 @@ class _LancamentosPageState extends State<LancamentosPage> {
     super.initState();
     _ownsVm = widget.viewModel == null;
     _vm = widget.viewModel ?? LancamentosViewModel();
-    _vm.carregar();
+    _vm.definirAtivo(widget.ativo);
+    if (widget.ativo) {
+      _vm.carregar();
+    } else {
+      _vm.marcarPendente();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant LancamentosPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ativo != widget.ativo) _vm.definirAtivo(widget.ativo);
   }
 
   @override
@@ -170,6 +182,7 @@ class _LancamentosPageState extends State<LancamentosPage> {
                                             cartao: separados.cartoes[i].cartao,
                                             ano: _vm.ano,
                                             mes: _vm.mes,
+                                            filtro: _vm.filtro,
                                           ),
                                         ),
                                       ),

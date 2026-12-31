@@ -137,6 +137,19 @@ List<String> get nomesIcones => _icones.keys
 
 IconData iconeDe(String nome) => _icones[nome] ?? Icons.sell_outlined;
 
+/// Teto seguro de entrada em centavos: R$ 999.999.999,99 (11 dígitos).
+const maxDigitosMoeda = 11;
+const maxCentavosMoeda = 99999999999;
+
+int _centavosDosDigitos(String texto) {
+  var digitos = texto.replaceAll(RegExp(r'\D'), '');
+  if (digitos.length > maxDigitosMoeda) {
+    digitos = digitos.substring(0, maxDigitosMoeda);
+  }
+  final valor = int.tryParse(digitos) ?? 0;
+  return valor > maxCentavosMoeda ? maxCentavosMoeda : valor;
+}
+
 /// Campo de valor em moeda: os dígitos digitados entram pela direita (centavos).
 class MoedaFormatter extends TextInputFormatter {
   @override
@@ -144,8 +157,7 @@ class MoedaFormatter extends TextInputFormatter {
     TextEditingValue antigo,
     TextEditingValue novo,
   ) {
-    final digitos = novo.text.replaceAll(RegExp(r'\D'), '');
-    final centavos = digitos.isEmpty ? 0 : int.parse(digitos);
+    final centavos = _centavosDosDigitos(novo.text);
     final texto = NumberFormat.decimalPatternDigits(
       locale: 'pt_BR',
       decimalDigits: 2,
@@ -162,10 +174,7 @@ String textoMoedaDe(int centavos) => NumberFormat.decimalPatternDigits(
   decimalDigits: 2,
 ).format(centavos / 100);
 
-int centavosDe(String texto) {
-  final d = texto.replaceAll(RegExp(r'\D'), '');
-  return d.isEmpty ? 0 : int.parse(d);
-}
+int centavosDe(String texto) => _centavosDosDigitos(texto);
 
 void mostrarMensagem(BuildContext context, String texto, {bool erro = false}) {
   ScaffoldMessenger.of(context)

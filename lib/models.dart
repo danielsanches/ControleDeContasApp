@@ -178,6 +178,7 @@ class Lancamento {
   String? observacao;
   bool confirmado;
   bool despesaFixa;
+
   /// Total de parcelas (compra parcelada).
   int? parcelas;
 
@@ -282,12 +283,14 @@ class LancamentoItem {
     required this.lancamento,
     required this.icone,
     required this.cor,
+    this.categoriaNome,
     this.contaNome,
     this.subDescricao,
   });
   final Lancamento lancamento;
   final String icone;
   final String cor;
+  final String? categoriaNome;
   final String? contaNome;
   final String? subDescricao;
 }
@@ -502,7 +505,11 @@ DateTime fechamentoDaFatura(Cartao cartao, DateTime vencimento) {
   final mes = vence > fecha
       ? DateTime(vencimento.year, vencimento.month, 1)
       : DateTime(vencimento.year, vencimento.month - 1, 1);
-  return DateTime(mes.year, mes.month, fecha.clamp(1, _diasNoMes(mes.year, mes.month)));
+  return DateTime(
+    mes.year,
+    mes.month,
+    fecha.clamp(1, _diasNoMes(mes.year, mes.month)),
+  );
 }
 
 /// Calcula a nova data de fatura ao mover [lancamento] em [meses]

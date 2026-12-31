@@ -14,11 +14,13 @@ class CartaoMesPage extends StatefulWidget {
     required this.cartao,
     required this.ano,
     required this.mes,
+    this.filtro = '',
     this.viewModel,
   });
   final Cartao cartao;
   final int ano;
   final int mes;
+  final String filtro;
   final CartaoMesViewModel? viewModel;
 
   @override
@@ -39,6 +41,7 @@ class _CartaoMesPageState extends State<CartaoMesPage> {
           cartao: widget.cartao,
           ano: widget.ano,
           mes: widget.mes,
+          filtro: widget.filtro,
         );
     _vm.carregar();
   }
@@ -106,6 +109,28 @@ class _CartaoMesPageState extends State<CartaoMesPage> {
                           mes: _vm.mes,
                           aoMudar: _vm.trocarMes,
                         ),
+                        if (_vm.filtro.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.search,
+                                size: 18,
+                                color: context.corSuave,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Busca: ${_vm.filtro}',
+                                  style: TextStyle(
+                                    color: context.corSuave,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         _Cabecalho(grupo: grupo, ano: _vm.ano, mes: _vm.mes),
                         if (grupo.pendentes > 0) ...[
                           const SizedBox(height: 14),
@@ -171,9 +196,12 @@ class _Cabecalho extends StatelessWidget {
         : fechamentoDaFatura(cartao, vencimento);
     final escuro = Theme.of(context).brightness == Brightness.dark;
     final total = grupo.total;
-    final fracPago = total > 0 ? (grupo.totalPago / total).clamp(0.0, 1.0) : 0.0;
-    final fracPendente =
-        total > 0 ? (grupo.totalPendente / total).clamp(0.0, 1.0) : 0.0;
+    final fracPago = total > 0
+        ? (grupo.totalPago / total).clamp(0.0, 1.0)
+        : 0.0;
+    final fracPendente = total > 0
+        ? (grupo.totalPendente / total).clamp(0.0, 1.0)
+        : 0.0;
     final corStatus = emAberto ? context.corPendente : context.corReceita;
 
     return FaixaDestaque(
@@ -294,10 +322,7 @@ class _Mini extends StatelessWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
-          Text(
-            titulo,
-            style: TextStyle(color: context.corSuave, fontSize: 11),
-          ),
+          Text(titulo, style: TextStyle(color: context.corSuave, fontSize: 11)),
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,

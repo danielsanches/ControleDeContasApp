@@ -1,6 +1,10 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../models.dart';
+import 'repositorio.dart';
+
+const _idSemCategoria = 0;
+const _corSemCategoria = '#64748b';
 
 const _mesesAbrev = [
   'Jan',
@@ -53,7 +57,11 @@ class RelatorioServico {
       );
       inicio = a.isAfter(b) ? b : a;
       final fimInclusivo = a.isAfter(b) ? a : b;
-      fim = DateTime(fimInclusivo.year, fimInclusivo.month, fimInclusivo.day + 1);
+      fim = DateTime(
+        fimInclusivo.year,
+        fimInclusivo.month,
+        fimInclusivo.day + 1,
+      );
     } else {
       inicio = DateTime(ano, mes, 1);
       fim = DateTime(ano, mes + 1, 1);
@@ -65,10 +73,32 @@ class RelatorioServico {
         ? DateTime(inicio.year, inicio.month - 5, 1)
         : DateTime(inicio.year, inicio.month, 1);
 
+    // Garante as recorrências fixas até o fim do período consultado (inclusive
+    // quando um avulso foi convertido em fixo e os meses futuros ainda não
+    // foram visitados na aba Lançamentos).
+    if (!Repositorio.recorrenciasGarantidasNoBanco(
+      db,
+      fimInclusivo.year,
+      fimInclusivo.month,
+    )) {
+      await Repositorio(db)
+          .garantirRecorrenciasFixasNoMes(fimInclusivo.year, fimInclusivo.month);
+    }
+
     final cats = {
       for (final c in (await db.query('categorias')).map(Categoria.deMapa))
         c.id!: c,
     };
+
+    Categoria semCategoria(Lancamento l) => Categoria(
+      id: _idSemCategoria,
+      nome: 'Sem categoria',
+      tipo: l.tipo == TipoLancamento.receita
+          ? TipoCategoria.receita
+          : TipoCategoria.despesa,
+      icone: 'bi-tag',
+      cor: _corSemCategoria,
+    );
 
     final porCompra = filtros.baseCartao == BaseCartao.compra;
     final dataSql = porCompra ? 'data' : 'COALESCE(fatura, data)';
@@ -76,14 +106,15 @@ class RelatorioServico {
     Future<List<_Linha>> carregar(DateTime de, DateTime ate) async {
       final r = await db.query(
         'lancamentos',
-        where: '$dataSql >= ? AND $dataSql < ? AND categoria_id IS NOT NULL',
+        where: '$dataSql >= ? AND $dataSql < ?',
         whereArgs: [formatarDataIso(de), formatarDataIso(ate)],
       );
       final linhas = <_Linha>[];
       for (final m in r) {
         final l = Lancamento.deMapa(m);
-        final cat = cats[l.categoriaId];
-        if (cat == null) continue;
+        final cat = l.categoriaId == null
+            ? semCategoria(l)
+            : (cats[l.categoriaId] ?? semCategoria(l));
         final pai = cat.paiId != null ? cats[cat.paiId] : null;
         final linha = _Linha(l, cat, pai, porCompra);
         if (_passa(linha, filtros!)) linhas.add(linha);
@@ -104,12 +135,8 @@ class RelatorioServico {
           ]
         : doMes;
 
-    bool ehDespesa(_Linha x) =>
-        x.l.tipo == TipoLancamento.despesa &&
-        x.cat.tipo == TipoCategoria.despesa;
-    bool ehReceita(_Linha x) =>
-        x.l.tipo == TipoLancamento.receita &&
-        x.cat.tipo == TipoCategoria.receita;
+    bool ehDespesa(_Linha x) => x.l.tipo == TipoLancamento.despesa;
+    bool ehReceita(_Linha x) => x.l.tipo == TipoLancamento.receita;
 
     final despesasMes = doMes.where(ehDespesa).toList();
     final receitasMes = doMes.where(ehReceita).toList();
@@ -294,8 +321,7 @@ class RelatorioServico {
     ];
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < semanas.length; i++) {
-        if (!x.dia.isBefore(semanas[i].$1) &&
-            x.dia.isBefore(semanas[i].$2)) {
+        if (!x.dia.isBefore(semanas[i].$1) && x.dia.isBefore(semanas[i].$2)) {
           return i;
         }
       }
@@ -330,8 +356,7 @@ class RelatorioServico {
         .toList();
     return _porBuckets(linhas, labels, (x) {
       for (var i = 0; i < meses.length; i++) {
-        if (x.dia.year == meses[i].year &&
-            x.dia.month == meses[i].month) {
+        if (x.dia.year == meses[i].year && x.dia.month == meses[i].month) {
           return i;
         }
       }

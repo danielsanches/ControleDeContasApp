@@ -11,10 +11,12 @@ class CartaoMesViewModel extends BaseViewModel {
     required this.cartao,
     required this._ano,
     required this._mes,
+    String filtro = '',
     Repositorio? repo,
     ValueListenable<int>? mudancas,
     VoidCallback? aoAlterarDados,
-  }) : _repo = repo ?? app.repo,
+  }) : _filtro = filtro.trim(),
+       _repo = repo ?? app.repo,
        _aoAlterarDados = aoAlterarDados ?? app.notificar,
        super(mudancas: mudancas ?? app.mudancas);
 
@@ -24,23 +26,28 @@ class CartaoMesViewModel extends BaseViewModel {
 
   int _ano;
   int _mes;
+  final String _filtro;
   GrupoCartao? _grupo;
 
   int get ano => _ano;
   int get mes => _mes;
+  String get filtro => _filtro;
   GrupoCartao? get grupo => _grupo;
 
   @override
   Future<void> carregar() async {
-    final dados = await _repo.listarLancamentos(_ano, _mes, null);
-    final itens = dados.itens
-        .where((i) => i.lancamento.cartaoId == cartao.id)
-        .toList()
-      ..sort((a, b) {
-        final porData = b.lancamento.data.compareTo(a.lancamento.data);
-        if (porData != 0) return porData;
-        return (b.lancamento.id ?? 0).compareTo(a.lancamento.id ?? 0);
-      });
+    final dados = await _repo.listarLancamentos(
+      _ano,
+      _mes,
+      _filtro.isEmpty ? null : _filtro,
+    );
+    final itens =
+        dados.itens.where((i) => i.lancamento.cartaoId == cartao.id).toList()
+          ..sort((a, b) {
+            final porData = b.lancamento.data.compareTo(a.lancamento.data);
+            if (porData != 0) return porData;
+            return (b.lancamento.id ?? 0).compareTo(a.lancamento.id ?? 0);
+          });
     if (descartado) return;
     _grupo = GrupoCartao(cartao, itens);
     notificar();

@@ -10,8 +10,9 @@ import 'tema.dart';
 import 'util.dart';
 
 class RelatoriosPage extends StatefulWidget {
-  const RelatoriosPage({super.key, this.viewModel});
+  const RelatoriosPage({super.key, this.viewModel, this.ativo = true});
   final RelatoriosViewModel? viewModel;
+  final bool ativo;
 
   @override
   State<RelatoriosPage> createState() => _RelatoriosPageState();
@@ -26,7 +27,18 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
     super.initState();
     _ownsVm = widget.viewModel == null;
     _vm = widget.viewModel ?? RelatoriosViewModel();
-    _vm.carregar();
+    _vm.definirAtivo(widget.ativo);
+    if (widget.ativo) {
+      _vm.carregar();
+    } else {
+      _vm.marcarPendente();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant RelatoriosPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ativo != widget.ativo) _vm.definirAtivo(widget.ativo);
   }
 
   @override
@@ -104,213 +116,227 @@ class _RelatoriosPageState extends State<RelatoriosPage> {
               body: rel == null
                   ? const Center(child: CircularProgressIndicator())
                   : ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    if (_vm.filtros.temPeriodo)
-                      _FaixaPeriodo(
-                        inicio: _vm.filtros.dataInicio!,
-                        fim: _vm.filtros.dataFim!,
-                        aoEditar: _abrirFiltros,
-                        aoLimpar: _vm.limparPeriodo,
-                      )
-                    else
-                      SeletorMes(
-                        ano: _vm.ano,
-                        mes: _vm.mes,
-                        aoMudar: _vm.trocarMes,
-                      ),
-                    InkWell(
-                      onTap: _escolherBase,
-                      borderRadius: BorderRadius.circular(10),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              size: 18,
-                              color: context.corSuave,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text.rich(
-                                TextSpan(
-                                  text: 'Gastos de cartão com base na ',
-                                  style: TextStyle(
-                                    color: context.corSuave,
-                                    fontSize: 13,
-                                  ),
-                                  children: [
-                                    TextSpan(
-                                      text:
-                                          _vm.filtros.baseCartao ==
-                                              BaseCartao.fatura
-                                          ? 'data da fatura'
-                                          : 'data da compra',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        decoration: TextDecoration.underline,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            _Total(
-                              'Receitas',
-                              rel.totalReceitas,
-                              context.corReceita,
-                            ),
-                            _Total(
-                              'Despesas',
-                              rel.totalDespesas,
-                              context.corDespesa,
-                            ),
-                            _Total(
-                              'Saldo',
-                              rel.saldoLiquido,
-                              rel.saldoLiquido < 0
-                                  ? context.corDespesa
-                                  : context.corReceita,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (app.assistente.ativo.value &&
-                        !_vm.filtros.temPeriodo) ...[
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _explicarMes(rel),
-                          icon: const Icon(
-                            Icons.auto_awesome_outlined,
-                            size: 18,
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        if (_vm.filtros.temPeriodo)
+                          _FaixaPeriodo(
+                            inicio: _vm.filtros.dataInicio!,
+                            fim: _vm.filtros.dataFim!,
+                            aoEditar: _abrirFiltros,
+                            aoLimpar: _vm.limparPeriodo,
+                          )
+                        else
+                          SeletorMes(
+                            ano: _vm.ano,
+                            mes: _vm.mes,
+                            aoMudar: _vm.trocarMes,
                           ),
-                          label: const Text('Explicar meu mês'),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: true, label: Text('Despesas')),
-                        ButtonSegment(value: false, label: Text('Receitas')),
-                      ],
-                      selected: {_vm.despesas},
-                      onSelectionChanged: (s) => _vm.definirDespesas(s.first),
-                    ),
-                    const SizedBox(height: 16),
-                    if (itens.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: Text('Sem dados para o período.')),
-                      )
-                    else ...[
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              SizedBox(
-                                height: 190,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    PieChart(
-                                      PieChartData(
-                                        sectionsSpace: 3,
-                                        centerSpaceRadius: 62,
-                                        startDegreeOffset: -90,
-                                        sections: [
-                                          for (final c in itens)
-                                            PieChartSectionData(
-                                              value: c.valor.toDouble(),
-                                              color: corDe(c.cor),
-                                              showTitle: false,
-                                              radius: 26,
-                                            ),
-                                        ],
+                        InkWell(
+                          onTap: _escolherBase,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 18,
+                                  color: context.corSuave,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      text: 'Gastos de cartão com base na ',
+                                      style: TextStyle(
+                                        color: context.corSuave,
+                                        fontSize: 13,
                                       ),
-                                    ),
-                                    Column(
-                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          _vm.despesas
-                                              ? 'Despesas'
-                                              : 'Receitas',
-                                          style: TextStyle(
-                                            color: context.corSuave,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                        Text(
-                                          formatarMoeda(total),
+                                        TextSpan(
+                                          text:
+                                              _vm.filtros.baseCartao ==
+                                                  BaseCartao.fatura
+                                              ? 'data da fatura'
+                                              : 'data da compra',
                                           style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                            decoration:
+                                                TextDecoration.underline,
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              for (final c in itens) _CategoriaTile(c),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Evolução',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 8),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'diario', label: Text('Diário')),
-                          ButtonSegment(
-                            value: 'semanal',
-                            label: Text('Semanal'),
-                          ),
-                          ButtonSegment(value: 'mensal', label: Text('Mensal')),
-                        ],
-                        selected: {_vm.periodo},
-                        onSelectionChanged: (s) => _vm.definirPeriodo(s.first),
-                      ),
-                      const SizedBox(height: 12),
-                      if (grafico != null)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: _GraficoEvolucao(
-                              grafico,
-                              _vm.periodo == 'diario',
+                              ],
                             ),
                           ),
                         ),
-                    ],
-                    if (total == 0) const SizedBox.shrink(),
-                  ],
-                ),
+                        const SizedBox(height: 4),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                _Total(
+                                  'Receitas',
+                                  rel.totalReceitas,
+                                  context.corReceita,
+                                ),
+                                _Total(
+                                  'Despesas',
+                                  rel.totalDespesas,
+                                  context.corDespesa,
+                                ),
+                                _Total(
+                                  'Saldo',
+                                  rel.saldoLiquido,
+                                  rel.saldoLiquido < 0
+                                      ? context.corDespesa
+                                      : context.corReceita,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (app.assistente.ativo.value &&
+                            !_vm.filtros.temPeriodo) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: () => _explicarMes(rel),
+                              icon: const Icon(
+                                Icons.auto_awesome_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Explicar meu mês'),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(value: true, label: Text('Despesas')),
+                            ButtonSegment(
+                              value: false,
+                              label: Text('Receitas'),
+                            ),
+                          ],
+                          selected: {_vm.despesas},
+                          onSelectionChanged: (s) =>
+                              _vm.definirDespesas(s.first),
+                        ),
+                        const SizedBox(height: 16),
+                        if (itens.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Center(
+                              child: Text('Sem dados para o período.'),
+                            ),
+                          )
+                        else ...[
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                children: [
+                                  SizedBox(
+                                    height: 190,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        PieChart(
+                                          PieChartData(
+                                            sectionsSpace: 3,
+                                            centerSpaceRadius: 62,
+                                            startDegreeOffset: -90,
+                                            sections: [
+                                              for (final c in itens)
+                                                PieChartSectionData(
+                                                  value: c.valor.toDouble(),
+                                                  color: corDe(c.cor),
+                                                  showTitle: false,
+                                                  radius: 26,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              _vm.despesas
+                                                  ? 'Despesas'
+                                                  : 'Receitas',
+                                              style: TextStyle(
+                                                color: context.corSuave,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                            Text(
+                                              formatarMoeda(total),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 17,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  for (final c in itens) _CategoriaTile(c),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Evolução',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'diario',
+                                label: Text('Diário'),
+                              ),
+                              ButtonSegment(
+                                value: 'semanal',
+                                label: Text('Semanal'),
+                              ),
+                              ButtonSegment(
+                                value: 'mensal',
+                                label: Text('Mensal'),
+                              ),
+                            ],
+                            selected: {_vm.periodo},
+                            onSelectionChanged: (s) =>
+                                _vm.definirPeriodo(s.first),
+                          ),
+                          const SizedBox(height: 12),
+                          if (grafico != null)
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: _GraficoEvolucao(
+                                  grafico,
+                                  _vm.periodo == 'diario',
+                                ),
+                              ),
+                            ),
+                        ],
+                        if (total == 0) const SizedBox.shrink(),
+                      ],
+                    ),
             ),
           ),
         );
@@ -566,6 +592,7 @@ class _FiltrosSheet extends StatefulWidget {
   final RelFiltros filtros;
   final List<Cartao> cartoes;
   final List<Categoria> categorias;
+
   /// Recebe a cópia editada; fechar o painel sem aplicar descarta a edição.
   final ValueChanged<RelFiltros> aoAplicar;
 
@@ -625,21 +652,9 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
         .firstOrNull;
     final hoje = _hoje;
     final atalhos = [
-      (
-        '30 dias',
-        DateTime(hoje.year, hoje.month, hoje.day - 29),
-        hoje,
-      ),
-      (
-        '3 meses',
-        DateTime(hoje.year, hoje.month - 2, 1),
-        hoje,
-      ),
-      (
-        '6 meses',
-        DateTime(hoje.year, hoje.month - 5, 1),
-        hoje,
-      ),
+      ('30 dias', DateTime(hoje.year, hoje.month, hoje.day - 29), hoje),
+      ('3 meses', DateTime(hoje.year, hoje.month - 2, 1), hoje),
+      ('6 meses', DateTime(hoje.year, hoje.month - 5, 1), hoje),
       (
         'Ano ${hoje.year}',
         DateTime(hoje.year, 1, 1),
@@ -687,155 +702,164 @@ class _FiltrosSheetState extends State<_FiltrosSheet> {
                   ),
               ],
             ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final (rotulo, ini, fim) in atalhos)
-                ChoiceChip(
-                  label: Text(rotulo),
-                  selected: _ehAtalho(ini, fim),
-                  onSelected: (_) => _aplicarAtalho(ini, fim),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _escolherData(inicio: true),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'De',
-                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-                    ),
-                    child: Text(
-                      f.dataInicio == null
-                          ? 'Início'
-                          : formatarData(f.dataInicio!),
-                      style: f.dataInicio == null
-                          ? TextStyle(color: context.corSuave)
-                          : null,
-                    ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final (rotulo, ini, fim) in atalhos)
+                  ChoiceChip(
+                    label: Text(rotulo),
+                    selected: _ehAtalho(ini, fim),
+                    onSelected: (_) => _aplicarAtalho(ini, fim),
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _escolherData(inicio: false),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Até',
-                      suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-                    ),
-                    child: Text(
-                      f.dataFim == null ? 'Fim' : formatarData(f.dataFim!),
-                      style: f.dataFim == null
-                          ? TextStyle(color: context.corSuave)
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<int?>(
-            initialValue: f.categoriaPaiId,
-            decoration: const InputDecoration(
-              labelText: 'Categoria',
-              border: OutlineInputBorder(),
+              ],
             ),
-            items: [
-              const DropdownMenuItem<int?>(value: null, child: Text('Todas')),
-              for (final c in widget.categorias)
-                DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
-            ],
-            onChanged: (v) => setState(() {
-              f.categoriaPaiId = v;
-              f.subCategoriaId = null;
-            }),
-          ),
-          if (pai != null && pai.subcategorias.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _escolherData(inicio: true),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'De',
+                        suffixIcon: Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                        ),
+                      ),
+                      child: Text(
+                        f.dataInicio == null
+                            ? 'Início'
+                            : formatarData(f.dataInicio!),
+                        style: f.dataInicio == null
+                            ? TextStyle(color: context.corSuave)
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _escolherData(inicio: false),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Até',
+                        suffixIcon: Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                        ),
+                      ),
+                      child: Text(
+                        f.dataFim == null ? 'Fim' : formatarData(f.dataFim!),
+                        style: f.dataFim == null
+                            ? TextStyle(color: context.corSuave)
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             DropdownButtonFormField<int?>(
-              initialValue: f.subCategoriaId,
+              initialValue: f.categoriaPaiId,
               decoration: const InputDecoration(
-                labelText: 'Subcategoria',
+                labelText: 'Categoria',
                 border: OutlineInputBorder(),
               ),
               items: [
                 const DropdownMenuItem<int?>(value: null, child: Text('Todas')),
-                for (final s in pai.subcategorias)
-                  DropdownMenuItem<int?>(value: s.id, child: Text(s.nome)),
+                for (final c in widget.categorias)
+                  DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
               ],
-              onChanged: (v) => setState(() => f.subCategoriaId = v),
+              onChanged: (v) => setState(() {
+                f.categoriaPaiId = v;
+                f.subCategoriaId = null;
+              }),
+            ),
+            if (pai != null && pai.subcategorias.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int?>(
+                initialValue: f.subCategoriaId,
+                decoration: const InputDecoration(
+                  labelText: 'Subcategoria',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('Todas'),
+                  ),
+                  for (final s in pai.subcategorias)
+                    DropdownMenuItem<int?>(value: s.id, child: Text(s.nome)),
+                ],
+                onChanged: (v) => setState(() => f.subCategoriaId = v),
+              ),
+            ],
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int?>(
+              initialValue: f.cartaoId,
+              decoration: const InputDecoration(
+                labelText: 'Cartão',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('Todos')),
+                for (final c in widget.cartoes)
+                  DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
+              ],
+              onChanged: (v) => setState(() => f.cartaoId = v),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<bool?>(
+              initialValue: f.confirmado,
+              decoration: const InputDecoration(
+                labelText: 'Situação',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem<bool?>(value: null, child: Text('Todas')),
+                DropdownMenuItem<bool?>(
+                  value: true,
+                  child: Text('Pagas / recebidas'),
+                ),
+                DropdownMenuItem<bool?>(value: false, child: Text('Pendentes')),
+              ],
+              onChanged: (v) => setState(() => f.confirmado = v),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      f.dataInicio = null;
+                      f.dataFim = null;
+                      f.categoriaPaiId = null;
+                      f.subCategoriaId = null;
+                      f.cartaoId = null;
+                      f.confirmado = null;
+                      widget.aoAplicar(f);
+                    },
+                    child: const Text('Limpar'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => widget.aoAplicar(f),
+                    child: const Text('Aplicar'),
+                  ),
+                ),
+              ],
             ),
           ],
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int?>(
-            initialValue: f.cartaoId,
-            decoration: const InputDecoration(
-              labelText: 'Cartão',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              const DropdownMenuItem<int?>(value: null, child: Text('Todos')),
-              for (final c in widget.cartoes)
-                DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
-            ],
-            onChanged: (v) => setState(() => f.cartaoId = v),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<bool?>(
-            initialValue: f.confirmado,
-            decoration: const InputDecoration(
-              labelText: 'Situação',
-              border: OutlineInputBorder(),
-            ),
-            items: const [
-              DropdownMenuItem<bool?>(value: null, child: Text('Todas')),
-              DropdownMenuItem<bool?>(
-                value: true,
-                child: Text('Pagas / recebidas'),
-              ),
-              DropdownMenuItem<bool?>(value: false, child: Text('Pendentes')),
-            ],
-            onChanged: (v) => setState(() => f.confirmado = v),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    f.dataInicio = null;
-                    f.dataFim = null;
-                    f.categoriaPaiId = null;
-                    f.subCategoriaId = null;
-                    f.cartaoId = null;
-                    f.confirmado = null;
-                    widget.aoAplicar(f);
-                  },
-                  child: const Text('Limpar'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => widget.aoAplicar(f),
-                  child: const Text('Aplicar'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -974,9 +998,8 @@ class _BaseCartaoSheet extends StatelessWidget {
           children: [
             Text(
               'Gastos de cartão com base na',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
             opcao(
@@ -998,7 +1021,6 @@ class _BaseCartaoSheet extends StatelessWidget {
     );
   }
 }
-
 
 class _ExplicacaoMesSheet extends StatelessWidget {
   const _ExplicacaoMesSheet({

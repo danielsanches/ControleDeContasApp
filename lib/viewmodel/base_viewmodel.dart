@@ -10,14 +10,43 @@ abstract class BaseViewModel extends ChangeNotifier {
 
   ValueListenable<int>? _mudancas;
   bool _descartado = false;
+  bool _ativo = true;
+  bool _pendente = false;
 
   bool get descartado => _descartado;
+  bool get ativo => _ativo;
+  bool get pendente => _pendente;
 
   /// Sobrescreva para recarregar o estado quando `mudancas` notificar.
   Future<void> carregar() async {}
 
+  /// Permite que abas inativas adiem recargas até ficarem visíveis.
+  void definirAtivo(bool ativo) {
+    if (_ativo == ativo) return;
+    _ativo = ativo;
+    if (_ativo && _pendente && !_descartado) {
+      _pendente = false;
+      carregar();
+    }
+  }
+
+  /// Marca que a aba precisa recarregar ao ser ativada (ou carrega já se ativa).
+  void marcarPendente() {
+    if (_descartado) return;
+    if (_ativo) {
+      carregar();
+    } else {
+      _pendente = true;
+    }
+  }
+
   void _aoMudar() {
-    if (!_descartado) carregar();
+    if (_descartado) return;
+    if (!_ativo) {
+      _pendente = true;
+      return;
+    }
+    carregar();
   }
 
   /// Notifica ouvintes apenas se o ViewModel ainda não foi descartado.

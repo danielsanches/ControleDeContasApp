@@ -124,13 +124,6 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     app.assistente.liberarMemoria();
   }
 
-  static const _paginas = <Widget>[
-    HomePage(),
-    LancamentosPage(),
-    RelatoriosPage(),
-    MaisPage(),
-  ];
-
   static const _destinos = <(IconData, IconData, String)>[
     (Icons.home_outlined, Icons.home, 'Início'),
     (Icons.receipt_long_outlined, Icons.receipt_long, 'Lançamentos'),
@@ -141,7 +134,13 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final largo = MediaQuery.sizeOf(context).width >= 700;
-    final corpo = IndexedStack(index: _aba, children: _paginas);
+    final paginas = <Widget>[
+      HomePage(ativo: _aba == 0),
+      LancamentosPage(ativo: _aba == 1),
+      RelatoriosPage(ativo: _aba == 2),
+      const MaisPage(),
+    ];
+    final corpo = IndexedStack(index: _aba, children: paginas);
 
     if (largo) {
       return Scaffold(
@@ -172,7 +171,9 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
-            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
           ),
         ),
         child: NavigationBar(

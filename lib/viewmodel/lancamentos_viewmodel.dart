@@ -22,6 +22,7 @@ class LancamentosViewModel extends BaseViewModel {
   int _mes;
   String _filtro = '';
   bool _buscando = false;
+  LancamentosMes? _dadosMes;
   LancamentosMes? _dados;
   List<Cartao> _cartoes = const [];
 
@@ -37,12 +38,35 @@ class LancamentosViewModel extends BaseViewModel {
 
   @override
   Future<void> carregar() async {
-    final dados = await _repo.listarLancamentos(_ano, _mes, _filtro);
+    final dados = await _repo.listarLancamentos(_ano, _mes, null);
     final cartoes = await _repo.listarCartoes();
     if (descartado) return;
-    _dados = dados;
+    _dadosMes = dados;
     _cartoes = cartoes;
+    _aplicarFiltro();
     notificar();
+  }
+
+  void _aplicarFiltro() {
+    final base = _dadosMes;
+    if (base == null) {
+      _dados = null;
+      return;
+    }
+    final termo = _filtro.trim().toLowerCase();
+    if (termo.isEmpty) {
+      _dados = base;
+      return;
+    }
+    final itens = base.itens.where((item) {
+      final l = item.lancamento;
+      return l.descricaoExibicao.toLowerCase().contains(termo) ||
+          (l.observacao?.toLowerCase().contains(termo) ?? false) ||
+          (item.categoriaNome?.toLowerCase().contains(termo) ?? false) ||
+          (item.contaNome?.toLowerCase().contains(termo) ?? false) ||
+          (item.subDescricao?.toLowerCase().contains(termo) ?? false);
+    }).toList();
+    _dados = LancamentosMes(itens: itens, resumo: base.resumo);
   }
 
   Future<void> trocarMes(int ano, int mes) {
@@ -51,19 +75,18 @@ class LancamentosViewModel extends BaseViewModel {
     return carregar();
   }
 
-  Future<void> definirFiltro(String valor) {
+  Future<void> definirFiltro(String valor) async {
     _filtro = valor;
-    return carregar();
+    _aplicarFiltro();
+    notificar();
   }
 
   Future<void> alternarBusca() async {
     _buscando = !_buscando;
     if (!_buscando) {
       _filtro = '';
-      notificar();
-      await carregar();
-    } else {
-      notificar();
+      _aplicarFiltro();
     }
+    notificar();
   }
 }

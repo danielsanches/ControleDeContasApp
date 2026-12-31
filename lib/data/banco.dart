@@ -28,7 +28,7 @@ class Banco {
         : p.join(await getDatabasesPath(), 'contas.db');
     final db = await openDatabase(
       caminho,
-      version: 5,
+      version: 6,
       onCreate: (db, _) async {
         await criarEsquema(db);
         await semearPadrao(db, 'Usuário');
@@ -59,11 +59,27 @@ class Banco {
       await _criarIndiceSerie(db);
       await atribuirSeries(db);
     }
+    // v6: índices para consultas por data efetiva e exclusões de recorrência.
+    if (anterior < 6) {
+      await _criarIndiceDataEfetiva(db);
+      await _criarIndiceRecorrenciasExcluidas(db);
+    }
   }
 
   static Future<void> _criarIndiceSerie(Database db) => db.execute(
     'CREATE INDEX IF NOT EXISTS ix_lanc_serie ON lancamentos(serie)',
   );
+
+  static Future<void> _criarIndiceDataEfetiva(Database db) => db.execute(
+    'CREATE INDEX IF NOT EXISTS ix_lanc_data_efetiva '
+    'ON lancamentos(COALESCE(fatura, data))',
+  );
+
+  static Future<void> _criarIndiceRecorrenciasExcluidas(Database db) =>
+      db.execute(
+        'CREATE INDEX IF NOT EXISTS ix_rec_excl_serie_mes '
+        'ON recorrencias_excluidas(serie, mes)',
+      );
 
   /// Dá série (e número da parcela) a fixos e parcelas que ainda não têm:
   /// dados de versões antigas e de backups sem esses campos.
@@ -82,6 +98,7 @@ class Banco {
     );
     var proxima = (max.first['m'] as int) + 1;
     final series = <String, int>{};
+    final batch = db.batch();
 
     for (final r in linhas) {
       final origem =
@@ -99,7 +116,7 @@ class Banco {
         final inicio = data.year * 12 + data.month - parcela;
         chave = 'p|$origem|${descricao.toLowerCase()}|$total|$inicio';
       }
-      await db.update(
+      batch.update(
         'lancamentos',
         {
           'serie': series.putIfAbsent(chave, () => proxima++),
@@ -110,6 +127,7 @@ class Banco {
         whereArgs: [r['id']],
       );
     }
+    await batch.commit(noResult: true);
   }
 
   /// Usa um banco já aberto (testes).
@@ -188,6 +206,8 @@ class Banco {
       )''');
     await db.execute('CREATE INDEX ix_lanc_data ON lancamentos(data)');
     await _criarIndiceSerie(db);
+    await _criarIndiceDataEfetiva(db);
+    await _criarIndiceRecorrenciasExcluidas(db);
   }
 
   /// Cria usuário, conta e categorias iniciais (mesmos padrões do sistema web).

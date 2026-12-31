@@ -10,8 +10,9 @@ import 'tema.dart';
 import 'util.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.viewModel});
+  const HomePage({super.key, this.viewModel, this.ativo = true});
   final HomeViewModel? viewModel;
+  final bool ativo;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -26,7 +27,18 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _ownsVm = widget.viewModel == null;
     _vm = widget.viewModel ?? HomeViewModel();
-    _vm.carregar();
+    _vm.definirAtivo(widget.ativo);
+    if (widget.ativo) {
+      _vm.carregar();
+    } else {
+      _vm.marcarPendente();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ativo != widget.ativo) _vm.definirAtivo(widget.ativo);
   }
 
   @override
@@ -445,7 +457,11 @@ class _CardPulso extends StatelessWidget {
               onPressed: aoFechar,
               tooltip: 'Dispensar',
               visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.close_rounded, size: 18, color: context.corSuave),
+              icon: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: context.corSuave,
+              ),
             ),
           ],
         ),
@@ -475,7 +491,7 @@ class _GastosCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Nenhuma despesa categorizada neste mês.',
+                  'Nenhuma despesa neste mês.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: context.corSuave),
                 ),
