@@ -256,3 +256,8 @@ Projeto C# original em `D:\GIt\ControleDeContas` fica mantido em paralelo (decis
 - Novo ícone **Jade Sóbrio** gerado em alta resolução (`assets/icon.png` 1024×1024 com gradiente diagonal `#18988D → #0B4C48` e saco de dinheiro geométrico branco puro, `assets/android-icon-foreground.png` 1024×1024 RGBA com safe-zone, `assets/play-store-icon.png` 512×512), `adaptive_icon_background` atualizado para `#117A72` (evita efeito de "bola de sinuca" do brilho circular escuro em ícones redondos do Android) e ícones Android regenerados via `dart run flutter_launcher_icons`.
 - Validado: `flutter test` (85/85 passando), `flutter analyze` sem novos erros ou avisos (apenas os 28 avisos `info` preexistentes de `package:flutter/material.dart` no SDK local) e build/instalação no emulador `emulator-5554`. Pendente: aprovação visual final no emulador e commit.
 
+
+## 2026-12-31 — Auditoria técnica e plano de melhorias/correções
+- Executada auditoria completa do app (`flutter analyze` sem warnings/erros; `flutter test --coverage` com 124/124 testes passando e 69,3% de cobertura de linhas).
+- Mapeadas falhas de lançamento/relatórios (edição com conta/cartão/categoria arquivados, estado residual em "Salvar e criar outra", omissão de "Sem categoria" nos relatórios, falta de teto em `MoedaFormatter`, bordas de recorrência fixa após 24 meses e colisão de categorias homônimas no backup), pontos de segurança (`allowBackup="false"`, ocultação no App Switcher com biometria, limpeza de temporários e validação em `BackupServico.restaurar`) e otimizações (índice `COALESCE(fatura, data)`, recarga sob demanda no `IndexedStack`, filtro em memória e `Batch` SQLite).
+- Pendências consolidadas em checklist priorizado por pacotes em `docs/MELHORIAS_E_CORRECOES.md`.
