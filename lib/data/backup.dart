@@ -385,7 +385,9 @@ class BackupServico {
       final observacao = _textoOpcional(l['observacao']);
       final confirmado = _boolOpcional(l['confirmado'], padrao: true);
       final despesaFixa = _boolOpcional(l['despesaFixa'], padrao: false);
-      final parcelas = _inteiroOpcional(l['parcelas'], min: 1, max: 120);
+      // O limite de 120 parcelas vale para criar pela UI/repositório; um
+      // backup exportado deve restaurar mesmo com financiamentos longos.
+      final parcelas = _inteiroOpcional(l['parcelas'], min: 1);
       final serie = _inteiroOpcional(l['serie'], min: 1);
       final fatura = _dataOpcional(l['fatura']);
       final (descricao, parcela) = serie == null

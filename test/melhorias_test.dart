@@ -376,6 +376,29 @@ void main() {
       expect(revisao.categoriaId, isNot(torneira.categoriaId));
     });
 
+    test('restaura parcelamento acima de 120 parcelas (ex.: financiamento)', () async {
+      final (db, repo, _, backup) = await novo();
+      addTearDown(db.close);
+      final conta = (await repo.listarContas()).first;
+      await repo.salvarLancamento(
+        Lancamento(
+          descricao: 'Financiamento',
+          valor: 50000,
+          data: DateTime(2026, 1, 10),
+          contaId: conta.id,
+        ),
+      );
+      final mapa = jsonDecode(await backup.exportar()) as Map<String, dynamic>;
+      final l = ((mapa['lancamentos'] as List).single as Map);
+      l['parcelas'] = 139;
+      l['descricao'] = 'Financiamento (1/139)';
+      await backup.restaurar(jsonEncode(mapa));
+      final lista = await repo.listarLancamentos(2026, 1, null);
+      final restaurado = lista.itens.single.lancamento;
+      expect(restaurado.parcelas, 139);
+      expect(restaurado.parcela, 1);
+    });
+
     test('rejeita dominio invalido e preserva dados existentes', () async {
       final (db, repo, _, backup) = await novo();
       addTearDown(db.close);
