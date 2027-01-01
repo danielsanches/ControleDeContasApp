@@ -16,6 +16,9 @@ class MotorIaNativo implements MotorIaLocal {
   String? get ultimoErro => null;
 
   @override
+  void configurarModelo(InfoModeloLocal modelo) {}
+
+  @override
   Future<void> inicializar() async {}
 
   @override

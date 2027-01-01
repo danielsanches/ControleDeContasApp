@@ -422,10 +422,21 @@ class _PainelModeloLocal extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (motor.ultimoErro == null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          'O modelo de IA local desta versão é novo e maior '
+                          '(${modelo.tamanhoRotulo}). Baixe-o para reativar a '
+                          'IA local; o assistente determinístico continua '
+                          'funcionando.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
                     Text(
                       motor.ultimoErro ??
                           (podeBaixar
-                              ? 'Baixe uma única vez (Wi-Fi recomendado). Todos os dados permanecem no aparelho.'
+                              ? 'Baixe uma única vez pelo Wi-Fi (${modelo.tamanhoRotulo}). Todos os dados permanecem no aparelho.'
                               : 'Espaço livre insuficiente (mínimo '
                                     '${(modelo.armazenamentoMinimoBytes / 1000000000).round()} GB '
                                     'livres para baixar o modelo).'),

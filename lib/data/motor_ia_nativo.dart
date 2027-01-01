@@ -7,14 +7,17 @@ import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'capacidade_dispositivo.dart';
 import 'motor_ia_local.dart';
 
 /// Motor de IA local no Android usando `llamadart` (llama.cpp + GGUF quantizado).
-/// O modelo é baixado sob demanda pelo usuário e descarregado da RAM ao ficar ocioso.
+/// O modelo do tier escolhido é baixado sob demanda pelo usuário e descarregado
+/// da RAM ao ficar ocioso.
 class MotorIaNativo implements MotorIaLocal {
   /// Os parâmetros opcionais existem para testes (servidor local, pasta
-  /// temporária, hash falso); o app usa os valores padrão.
+  /// temporária, hash falso, sonda de memória); o app usa os valores padrão.
   MotorIaNativo({
+    InfoModeloLocal? modelo,
     Uri? url,
     int? tamanhoBytes,
     String? sha256,
@@ -22,22 +25,37 @@ class MotorIaNativo implements MotorIaLocal {
     Future<String?> Function(File arquivo)? calcularSha256,
     bool? plataformaSuportada,
     Duration Function(int tentativa)? esperaEntreTentativas,
-  }) : _url = url ?? Uri.parse(InfoModeloLocal.legado.url),
-       _tamanhoBytes = tamanhoBytes ?? InfoModeloLocal.legado.tamanhoBytes,
-       _sha256 = sha256 ?? InfoModeloLocal.legado.sha256,
+    Future<CapacidadeDispositivo> Function()? memoriaDisponivel,
+  }) : _modelo = modelo,
+       _url = url,
+       _tamanhoBytes = tamanhoBytes,
+       _sha256 = sha256,
        _pastaBase = pastaBase ?? getApplicationSupportDirectory,
        _calcularSha256 = calcularSha256 ?? _sha256PeloAndroid,
        _suportado = plataformaSuportada ?? Platform.isAndroid,
-       _espera =
-           esperaEntreTentativas ?? ((n) => Duration(seconds: 3 * n));
+       _espera = esperaEntreTentativas ?? ((n) => Duration(seconds: 3 * n)),
+       _memoriaDisponivel = memoriaDisponivel ?? _capacidadeMemoria;
 
-  final Uri _url;
-  final int _tamanhoBytes;
-  final String _sha256;
+  /// Nome do modelo único das versões anteriores, removido uma vez no start.
+  static const _arquivoLegado = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+
+  InfoModeloLocal? _modelo;
+  final Uri? _url;
+  final int? _tamanhoBytes;
+  final String? _sha256;
   final Future<Directory> Function() _pastaBase;
   final Future<String?> Function(File arquivo) _calcularSha256;
   final bool _suportado;
   final Duration Function(int tentativa) _espera;
+  final Future<CapacidadeDispositivo> Function() _memoriaDisponivel;
+
+  Uri _urlDe(InfoModeloLocal modelo) => _url ?? Uri.parse(modelo.url);
+  int _tamanhoDe(InfoModeloLocal modelo) =>
+      _tamanhoBytes ?? modelo.tamanhoBytes;
+  String _shaDe(InfoModeloLocal modelo) => _sha256 ?? modelo.sha256;
+
+  static Future<CapacidadeDispositivo> _capacidadeMemoria() =>
+      DetectorCapacidade().detectar();
 
   /// Quedas de conexão são comuns em ~490 MB pelo celular: o download tenta de
   /// novo sozinho, continuando do byte em que parou (HTTP Range).
@@ -84,25 +102,54 @@ class MotorIaNativo implements MotorIaLocal {
   static Future<String?> _sha256PeloAndroid(File arquivo) =>
       _canal.invokeMethod<String>('sha256Arquivo', {'caminho': arquivo.path});
 
-  Future<File> _arquivoModelo() async {
+  Future<Directory> _pastaModelos() async {
     final base = await _pastaBase();
     final pasta = Directory(p.join(base.path, 'modelos_ia'));
     if (!await pasta.exists()) {
       await pasta.create(recursive: true);
     }
-    return File(p.join(pasta.path, InfoModeloLocal.legado.arquivo));
+    return pasta;
+  }
+
+  Future<File> _arquivoModelo(InfoModeloLocal modelo) async {
+    final pasta = await _pastaModelos();
+    return File(p.join(pasta.path, modelo.arquivo));
+  }
+
+  @override
+  void configurarModelo(InfoModeloLocal modelo) {
+    _modelo = modelo;
+  }
+
+  /// Remove uma vez o arquivo do modelo antigo (e eventual parcial), sem tocar
+  /// no modelo/parcial atual. Roda antes do gate de suporte e de capacidade.
+  Future<void> _limparLegado() async {
+    if (_modelo?.arquivo == _arquivoLegado) return;
+    try {
+      final pasta = await _pastaModelos();
+      final legado = File(p.join(pasta.path, _arquivoLegado));
+      await _apagar(legado);
+      await _apagar(File('${legado.path}.part'));
+    } catch (_) {}
   }
 
   @override
   Future<void> inicializar() async {
+    await _limparLegado();
     if (!_suportado) {
       estado.value = EstadoModeloLocal.indisponivel;
       return;
     }
+    final modelo = _modelo;
+    if (modelo == null) {
+      estado.value = EstadoModeloLocal.naoBaixado;
+      return;
+    }
     try {
-      final arquivo = await _arquivoModelo();
+      final arquivo = await _arquivoModelo(modelo);
+      final tamanho = _tamanhoDe(modelo);
       final existe =
-          await arquivo.exists() && await arquivo.length() == _tamanhoBytes;
+          await arquivo.exists() && await arquivo.length() == tamanho;
       estado.value = existe
           ? (_engine != null
                 ? EstadoModeloLocal.carregado
@@ -114,7 +161,7 @@ class MotorIaNativo implements MotorIaLocal {
         final parcial = File('${arquivo.path}.part');
         if (await parcial.exists()) {
           final feito = await parcial.length();
-          progressoDownload.value = (feito / _tamanhoBytes).clamp(0.0, 1.0);
+          progressoDownload.value = (feito / tamanho).clamp(0.0, 1.0);
         }
       }
     } catch (_) {
@@ -124,39 +171,45 @@ class MotorIaNativo implements MotorIaLocal {
 
   @override
   Future<void> baixarModelo() async {
-    if (!_suportado) return;
+    final modelo = _modelo;
+    if (!_suportado || modelo == null) return;
     if (estado.value == EstadoModeloLocal.baixando) return;
 
     _ultimoErro = null;
     _cancelado = false;
     estado.value = EstadoModeloLocal.baixando;
 
-    final destino = await _arquivoModelo();
+    final tamanho = _tamanhoDe(modelo);
+    final url = _urlDe(modelo);
+    final sha256 = _shaDe(modelo);
+    final destino = await _arquivoModelo(modelo);
     final parcial = File('${destino.path}.part');
 
     try {
       for (var tentativa = 1; ; tentativa++) {
         try {
-          await _baixarRestante(parcial);
+          await _baixarRestante(parcial, url, tamanho);
           break;
         } on _DownloadCancelado {
           rethrow;
         } catch (e) {
           if (_cancelado) throw const _DownloadCancelado();
           if (tentativa >= _tentativasMax || !_falhaTemporaria(e)) rethrow;
-          debugPrint('Download do modelo: tentativa $tentativa falhou (${_resumo(e)})');
+          debugPrint(
+            'Download do modelo: tentativa $tentativa falhou (${_resumo(e)})',
+          );
           await Future<void>.delayed(_espera(tentativa));
           if (_cancelado) throw const _DownloadCancelado();
         }
       }
 
-      if (await parcial.length() != _tamanhoBytes) {
+      if (await parcial.length() != tamanho) {
         await _apagar(parcial);
         throw const _ArquivoInvalido();
       }
       final hash = await _calcularSha256(parcial);
       if (_cancelado) throw const _DownloadCancelado();
-      if (hash?.toLowerCase() != _sha256) {
+      if (hash?.toLowerCase() != sha256.toLowerCase()) {
         // Arquivo corrompido: retomar não adianta, recomeça do zero.
         await _apagar(parcial);
         throw const _ArquivoInvalido();
@@ -182,17 +235,21 @@ class MotorIaNativo implements MotorIaLocal {
   /// Baixa o que falta do arquivo, continuando de [parcial] quando já existe.
   /// Segue os redirecionamentos manualmente para reenviar o cabeçalho Range
   /// (o Hugging Face redireciona para uma CDN com URL assinada temporária).
-  Future<void> _baixarRestante(File parcial) async {
+  Future<void> _baixarRestante(
+    File parcial,
+    Uri urlInicial,
+    int tamanho,
+  ) async {
     final inicio = await parcial.exists() ? await parcial.length() : 0;
-    if (inicio >= _tamanhoBytes) return;
-    progressoDownload.value = inicio / _tamanhoBytes;
+    if (inicio >= tamanho) return;
+    progressoDownload.value = inicio / tamanho;
 
     final cliente = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     _clienteDownload = cliente;
     IOSink? saida;
     try {
-      var url = _url;
+      var url = urlInicial;
       late HttpClientResponse resp;
       for (var saltos = 0; ; saltos++) {
         final req = await cliente.getUrl(url);
@@ -224,7 +281,7 @@ class MotorIaNativo implements MotorIaLocal {
         if (_cancelado) throw const _DownloadCancelado();
         saida.add(bloco);
         recebidos += bloco.length;
-        progressoDownload.value = (recebidos / _tamanhoBytes).clamp(0.0, 1.0);
+        progressoDownload.value = (recebidos / tamanho).clamp(0.0, 1.0);
       }
       await saida.flush();
     } finally {
@@ -280,12 +337,15 @@ class MotorIaNativo implements MotorIaLocal {
   Future<void> removerModelo() async {
     cancelarDownload();
     await liberarMemoria();
-    try {
-      final destino = await _arquivoModelo();
-      if (await destino.exists()) await destino.delete();
-      final parcial = File('${destino.path}.part');
-      if (await parcial.exists()) await parcial.delete();
-    } catch (_) {}
+    final modelo = _modelo;
+    if (modelo != null) {
+      try {
+        final destino = await _arquivoModelo(modelo);
+        if (await destino.exists()) await destino.delete();
+        final parcial = File('${destino.path}.part');
+        if (await parcial.exists()) await parcial.delete();
+      } catch (_) {}
+    }
     progressoDownload.value = 0;
     estado.value = EstadoModeloLocal.naoBaixado;
   }
@@ -296,7 +356,7 @@ class MotorIaNativo implements MotorIaLocal {
     required String prompt,
     int maxTokens = 220,
   }) async {
-    if (!_suportado) return null;
+    if (!_suportado || _modelo == null) return null;
     if (estado.value != EstadoModeloLocal.pronto &&
         estado.value != EstadoModeloLocal.carregado) {
       return null;
@@ -306,6 +366,8 @@ class MotorIaNativo implements MotorIaLocal {
   }
 
   Future<String?> _gerar(String sistema, String prompt, int maxTokens) async {
+    final modelo = _modelo;
+    if (modelo == null) return null;
     if (estado.value != EstadoModeloLocal.pronto &&
         estado.value != EstadoModeloLocal.carregado) {
       return null;
@@ -313,30 +375,44 @@ class MotorIaNativo implements MotorIaLocal {
     _ultimoErro = null;
     try {
       if (_engine == null) {
-        final arquivo = await _arquivoModelo();
+        final arquivo = await _arquivoModelo(modelo);
         if (!await arquivo.exists()) {
           estado.value = EstadoModeloLocal.naoBaixado;
           return null;
         }
+        // G3: reconsulta a memória disponível no momento do carregamento.
+        final capacidade = await _memoriaDisponivel();
+        if (!memoriaSuficienteParaModelo(modelo, capacidade)) {
+          return null;
+        }
         _engine = await LlamaEngine.load(
           LlamaModel(ModelSource.path(arquivo.path)),
+          params: ModelParams(contextSize: modelo.contextoMaximo),
         );
         estado.value = EstadoModeloLocal.carregado;
       }
 
       _agendarDescarregamento();
-      final sessao = ChatSession(_engine!, systemPrompt: sistema);
+      final sessao = ChatSession(
+        _engine!,
+        systemPrompt: sistema,
+        maxContextTokens: modelo.contextoMaximo,
+      );
       final resposta = await sessao.send(
         prompt,
         params: GenerationParams(
           maxTokens: maxTokens,
-          temp: 0.35,
-          topP: 0.9,
+          temp: modelo.temperatura,
+          topP: modelo.topP,
+          topK: modelo.topK,
         ),
+        enableThinking: false,
       );
       _agendarDescarregamento();
-      final texto = resposta.text.trim();
-      return texto.isEmpty ? null : texto;
+      // G2 (defesa em profundidade): thinking separado ou tag no texto
+      // descartam a resposta e caem no fallback determinístico.
+      if (resposta.thinking.trim().isNotEmpty) return null;
+      return removerBlocoRaciocinio(resposta.text);
     } catch (e) {
       _ultimoErro = 'Erro na inferência local: $e';
       await _descarregar();

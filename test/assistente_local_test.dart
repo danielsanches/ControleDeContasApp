@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/capacidade_dispositivo.dart';
 import 'package:contas_simples/data/leitor_comprovante.dart';
 import 'package:contas_simples/data/motor_ia_local.dart';
+import 'package:contas_simples/data/motor_ia_nativo.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
 import 'package:flutter/foundation.dart';
@@ -42,9 +45,19 @@ class _MotorIaFalso implements MotorIaLocal {
   String? ultimoErro;
   final String? resposta;
   int chamadasGerar = 0;
+  int chamadasInicializar = 0;
+  InfoModeloLocal? modeloConfigurado;
 
   @override
-  Future<void> inicializar() async {}
+  void configurarModelo(InfoModeloLocal modelo) {
+    modeloConfigurado = modelo;
+  }
+
+  @override
+  Future<void> inicializar() async {
+    chamadasInicializar++;
+  }
+
   @override
   Future<void> baixarModelo() async {}
   @override
@@ -87,64 +100,161 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
-  group('CapacidadeDispositivo e trava de memoria (< 4 GB)', () {
-    test(
-      'desabilita modelo local automaticamente em aparelho com menos de 4 GB',
-      () async {
-        final (db, repo) = await _abrirBancoEmMemoria();
-        addTearDown(db.close);
-
-        final assistente = AssistenteLocal(
-          repo,
-          detector: _DetectorFalso(
-            const CapacidadeDispositivo(
-              totalRamBytes: 3000000000, // ~2,8 GB (aparelho de 3 GB)
-              availRamBytes: 1200000000,
-              freeStorageBytes: 8000000000,
-              isLowRamDevice: false,
-              is64Bit: true,
-              android: true,
-            ),
-          ),
-        );
-        await assistente.carregar();
-
-        expect(assistente.suportaModeloLocal, isFalse);
-        expect(assistente.modeloLocal, isNull);
-        expect(assistente.modeloLocalAtivo.value, isFalse);
-
-        // Mesmo tentando ligar, permanece desabilitado
-        await assistente.definirModeloLocalAtivo(true);
-        expect(assistente.modeloLocalAtivo.value, isFalse);
-      },
+  group('CapacidadeDispositivo e tiers de modelo por RAM', () {
+    const cap4Gb = CapacidadeDispositivo(
+      totalRamBytes: 4000000000,
+      availRamBytes: 2000000000,
+      freeStorageBytes: 8000000000,
+      isLowRamDevice: false,
+      is64Bit: true,
+      android: true,
+    );
+    const cap6Gb = CapacidadeDispositivo(
+      totalRamBytes: 6000000000,
+      availRamBytes: 2500000000,
+      freeStorageBytes: 5000000000,
+      isLowRamDevice: false,
+      is64Bit: true,
+      android: true,
+    );
+    const cap8Gb = CapacidadeDispositivo(
+      totalRamBytes: 8000000000,
+      availRamBytes: 4000000000,
+      freeStorageBytes: 6000000000,
+      isLowRamDevice: false,
+      is64Bit: true,
+      android: true,
     );
 
-    test('permite habilitar modelo local em Android 64-bit com 6 GB e espaco livre', () async {
+    test('aparelho de 4 GB fica sem tier e desabilita o toggle', () async {
       final (db, repo) = await _abrirBancoEmMemoria();
       addTearDown(db.close);
-
+      final motor = _MotorIaFalso();
       final assistente = AssistenteLocal(
         repo,
-        detector: _DetectorFalso(
-          const CapacidadeDispositivo(
-            totalRamBytes: 6000000000,
-            availRamBytes: 2500000000,
-            freeStorageBytes: 5000000000,
-            isLowRamDevice: false,
-            is64Bit: true,
-            android: true,
-          ),
-        ),
+        detector: _DetectorFalso(cap4Gb),
+        motor: motor,
+      );
+      await assistente.carregar();
+
+      expect(assistente.suportaModeloLocal, isFalse);
+      expect(assistente.modeloLocal, isNull);
+      expect(motor.modeloConfigurado, isNull);
+      expect(motor.chamadasInicializar, 1);
+      expect(assistente.modeloLocalAtivo.value, isFalse);
+
+      // Mesmo tentando ligar, permanece desabilitado
+      await assistente.definirModeloLocalAtivo(true);
+      expect(assistente.modeloLocalAtivo.value, isFalse);
+    });
+
+    test('6 GB seleciona Qwen3.5 2B e configura o motor', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final motor = _MotorIaFalso();
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(cap6Gb),
+        motor: motor,
       );
       await assistente.carregar();
 
       expect(assistente.suportaModeloLocal, isTrue);
       expect(assistente.modeloLocal, InfoModeloLocal.qwen35_2b);
+      expect(motor.modeloConfigurado, InfoModeloLocal.qwen35_2b);
+      expect(motor.chamadasInicializar, 1);
       expect(assistente.modeloLocalAtivo.value, isFalse);
 
       await assistente.definirModeloLocalAtivo(true);
       expect(assistente.modeloLocalAtivo.value, isTrue);
     });
+
+    test('8 GB seleciona Gemma 4 E2B e configura o motor', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final motor = _MotorIaFalso();
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(cap8Gb),
+        motor: motor,
+      );
+      await assistente.carregar();
+
+      expect(assistente.modeloLocal, InfoModeloLocal.gemma4_e2b);
+      expect(motor.modeloConfigurado, InfoModeloLocal.gemma4_e2b);
+      expect(motor.chamadasInicializar, 1);
+    });
+
+    test('limpeza do arquivo legado roda mesmo abaixo de 6 GB, sem selecionar tier', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final pasta = await Directory.systemTemp.createTemp('legado_ia');
+      addTearDown(() async {
+        if (await pasta.exists()) await pasta.delete(recursive: true);
+      });
+      final modelos = Directory('${pasta.path}/modelos_ia');
+      await modelos.create(recursive: true);
+      final legado = File('${modelos.path}/qwen2.5-0.5b-instruct-q4_k_m.gguf');
+      final parcialLegado = File('${legado.path}.part');
+      await legado.writeAsBytes([1, 2, 3]);
+      await parcialLegado.writeAsBytes([1]);
+
+      final motor = MotorIaNativo(
+        pastaBase: () async => pasta,
+        plataformaSuportada: true,
+        memoriaDisponivel: () async => cap4Gb,
+      );
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(cap4Gb),
+        motor: motor,
+      );
+      await assistente.carregar();
+
+      expect(await legado.exists(), isFalse);
+      expect(await parcialLegado.exists(), isFalse);
+      expect(assistente.modeloLocal, isNull);
+      expect(assistente.modeloLocalAtivo.value, isFalse);
+    });
+
+    test(
+      'limpeza do legado nao toca no parcial do modelo novo em 6 GB',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
+        final pasta = await Directory.systemTemp.createTemp('parcial_ia');
+        addTearDown(() async {
+          if (await pasta.exists()) await pasta.delete(recursive: true);
+        });
+        final modelos = Directory('${pasta.path}/modelos_ia');
+        await modelos.create(recursive: true);
+        final legado = File(
+          '${modelos.path}/qwen2.5-0.5b-instruct-q4_k_m.gguf',
+        );
+        await legado.writeAsBytes([1, 2, 3]);
+        final parcialNovo = File(
+          '${modelos.path}/${InfoModeloLocal.qwen35_2b.arquivo}.part',
+        );
+        await parcialNovo.writeAsBytes([1, 2, 3, 4, 5]);
+
+        final motor = MotorIaNativo(
+          pastaBase: () async => pasta,
+          plataformaSuportada: true,
+          memoriaDisponivel: () async => cap6Gb,
+        );
+        final assistente = AssistenteLocal(
+          repo,
+          detector: _DetectorFalso(cap6Gb),
+          motor: motor,
+        );
+        await assistente.carregar();
+
+        expect(await legado.exists(), isFalse);
+        expect(await parcialNovo.exists(), isTrue);
+        expect(motor.estado.value, EstadoModeloLocal.naoBaixado);
+        expect(motor.progressoDownload.value, greaterThan(0));
+      },
+    );
   });
 
   group('Parser rapido pt-BR', () {
@@ -378,6 +488,58 @@ void main() {
       await assistente.definirModeloLocalAtivo(true);
       final comIa = await assistente.explicarMes(rel, ano: 2026, mes: 12);
       expect(comIa.usouIaLocal, isTrue);
+      expect(motor.chamadasGerar, 1);
+    });
+
+    test('resposta descartada pelo motor (thinking) cai no fallback deterministico', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final graficoVazio = RelGrafico(const [], const []);
+      final evolucaoVazia = RelEvolucao(
+        graficoVazio,
+        graficoVazio,
+        graficoVazio,
+      );
+      final rel = Relatorio(
+        totalReceitas: 500000,
+        totalDespesas: 200000,
+        despesas: [
+          RelCategoria(
+            id: 1,
+            nome: 'Moradia',
+            icone: 'bi-house',
+            cor: '#74bc8c',
+            valor: 150000,
+            percentual: 75,
+            subItens: const [],
+          ),
+        ],
+        receitas: const [],
+        evolucaoDespesas: evolucaoVazia,
+        evolucaoReceitas: evolucaoVazia,
+      );
+      // Motor devolve null (ex.: bloco de raciocinio descartado no G2).
+      final motor = _MotorIaFalso(resposta: null);
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(
+          const CapacidadeDispositivo(
+            totalRamBytes: 6000000000,
+            availRamBytes: 3000000000,
+            freeStorageBytes: 5000000000,
+            isLowRamDevice: false,
+            is64Bit: true,
+            android: true,
+          ),
+        ),
+        motor: motor,
+      );
+      await assistente.carregar();
+      await assistente.definirModeloLocalAtivo(true);
+
+      final resposta = await assistente.explicarMes(rel, ano: 2026, mes: 12);
+      expect(resposta.usouIaLocal, isFalse);
+      expect(resposta.texto, contains('Moradia'));
       expect(motor.chamadasGerar, 1);
     });
 

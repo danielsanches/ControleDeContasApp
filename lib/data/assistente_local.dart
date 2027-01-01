@@ -195,11 +195,16 @@ class AssistenteLocal {
       leituraCupomAtiva.value = false;
     }
 
+    if (_modeloLocal != null) {
+      _motor.configurarModelo(_modeloLocal!);
+    }
+    // Sempre inicializa (inclusive < 6 GB): sem modelo configurado o motor
+    // só remove o arquivo legado e não carrega/baixa nada.
+    await _motor.inicializar();
     if (!suportaModeloLocal) {
       modeloLocalAtivo.value = false;
       return;
     }
-    await _motor.inicializar();
     final salvoModelo = await _repo.obterPreferencia(_chaveModeloLocal);
     modeloLocalAtivo.value = salvoModelo == '1';
   }

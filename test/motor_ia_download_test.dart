@@ -22,7 +22,10 @@ class _ServidorInstavel {
       final resp = req.response;
       if (req.uri.path == '/modelo') {
         resp.statusCode = HttpStatus.found;
-        resp.headers.set(HttpHeaders.locationHeader, '/cdn/arquivo?assinatura=x');
+        resp.headers.set(
+          HttpHeaders.locationHeader,
+          '/cdn/arquivo?assinatura=x',
+        );
         await resp.close();
         return;
       }
@@ -30,7 +33,9 @@ class _ServidorInstavel {
       ranges.add(range);
       var inicio = 0;
       if (range != null) {
-        inicio = int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+        inicio = int.parse(
+          RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!,
+        );
         resp.statusCode = HttpStatus.partialContent;
         resp.headers.set(
           HttpHeaders.contentRangeHeader,
@@ -66,6 +71,7 @@ void main() {
   });
 
   MotorIaNativo criarMotor(Uri url, {String hash = 'hash-ok'}) => MotorIaNativo(
+    modelo: InfoModeloLocal.qwen35_2b,
     url: url,
     tamanhoBytes: dados.length,
     sha256: 'hash-ok',
@@ -76,7 +82,7 @@ void main() {
   );
 
   File arquivoModelo() =>
-      File('${pasta.path}/modelos_ia/${InfoModeloLocal.legado.arquivo}');
+      File('${pasta.path}/modelos_ia/${InfoModeloLocal.qwen35_2b.arquivo}');
 
   test('retoma o download de onde parou apos queda de conexao', () async {
     final servidor = _ServidorInstavel(dados, bytesPorConexao: 70000);

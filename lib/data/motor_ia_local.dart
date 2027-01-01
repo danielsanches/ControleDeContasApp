@@ -97,29 +97,6 @@ class InfoModeloLocal {
     topK: 64,
   );
 
-  /// Modelo único anterior (Qwen2.5 0.5B). Usado só pela integração legada do
-  /// motor até a parametrização (Fase 2) e removido uma vez em `inicializar()`.
-  static const legado = InfoModeloLocal(
-    id: 'qwen2.5-0.5b',
-    nome: 'Qwen 2.5 0.5B (Compacto)',
-    tamanhoRotulo: '~490 MB',
-    arquivo: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    revisao: '9217f5db79a29953eb74d5343926648285ec7e67',
-    url:
-        'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
-        '9217f5db79a29953eb74d5343926648285ec7e67/'
-        'qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    tamanhoBytes: 491400032,
-    sha256: '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db',
-    ramMinimaBytes: 3300000000,
-    availRamMinimoBytes: 0,
-    armazenamentoMinimoBytes: 2000000000,
-    contextoMaximo: 4096,
-    temperatura: 0.35,
-    topP: 0.9,
-    topK: 40,
-  );
-
   /// Tiers disponíveis, do menor para o maior.
   static const catalogo = [qwen35_2b, gemma4_e2b];
 
@@ -167,11 +144,48 @@ class InfoModeloLocal {
   }
 }
 
+/// Remove o bloco de raciocínio delimitado no início da resposta (`...`
+/// ou `<|channel>thought ... <channel|>`). Retorna null se o bloco ficou
+/// aberto ou se ainda restou tag de raciocínio delimitado no texto; nunca
+/// descarta pontuação comum como "...".
+String? removerBlocoRaciocinio(String resposta) {
+  var texto = resposta.trimLeft();
+  const abreThink = '\u003cthink\u003e';
+  const fechaThink = '\u003c/think\u003e';
+  const abreCanal = '\u003c|channel\u003ethought';
+  const fechaCanal = '\u003cchannel|\u003e';
+  if (texto.startsWith(abreThink)) {
+    final fim = texto.indexOf(fechaThink);
+    if (fim < 0) return null;
+    texto = texto.substring(fim + fechaThink.length).trimLeft();
+  }
+  if (texto.startsWith(abreCanal)) {
+    final fim = texto.indexOf(fechaCanal);
+    if (fim < 0) return null;
+    texto = texto.substring(fim + fechaCanal.length).trimLeft();
+  }
+  for (final marcador in [abreThink, fechaThink, abreCanal, fechaCanal]) {
+    if (texto.contains(marcador)) return null;
+  }
+  texto = texto.trim();
+  return texto.isEmpty ? null : texto;
+}
+
+/// Gate G3: se a RAM disponível no momento do carregamento cobre o piso do
+/// modelo. Heurística com viés para liberar (availMem inclui cache).
+bool memoriaSuficienteParaModelo(
+  InfoModeloLocal modelo,
+  CapacidadeDispositivo capacidade,
+) => capacidade.availRamBytes >= modelo.availRamMinimoBytes;
+
 /// Interface do motor de IA local (implementação real no Android e stub na Web).
 abstract class MotorIaLocal {
   ValueListenable<EstadoModeloLocal> get estado;
   ValueListenable<double> get progressoDownload;
   String? get ultimoErro;
+
+  /// Define o modelo (descritor do catálogo) que o motor baixa e executa.
+  void configurarModelo(InfoModeloLocal modelo);
 
   Future<void> inicializar();
   Future<void> baixarModelo();
