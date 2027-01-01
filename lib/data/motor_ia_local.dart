@@ -22,6 +22,8 @@ class InfoModeloLocal {
     required this.temperatura,
     required this.topP,
     required this.topK,
+    required this.licenca,
+    required this.urlLicenca,
   });
 
   final String id;
@@ -56,6 +58,10 @@ class InfoModeloLocal {
   final double topP;
   final int topK;
 
+  /// Licença dos pesos e link do texto (aviso exibido no painel do modelo).
+  final String licenca;
+  final String urlLicenca;
+
   static const qwen35_2b = InfoModeloLocal(
     id: 'qwen3.5-2b',
     nome: 'Qwen3.5 2B',
@@ -74,6 +80,8 @@ class InfoModeloLocal {
     temperatura: 0.7,
     topP: 0.8,
     topK: 20,
+    licenca: 'Apache 2.0',
+    urlLicenca: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
   );
 
   static const gemma4_e2b = InfoModeloLocal(
@@ -95,6 +103,8 @@ class InfoModeloLocal {
     temperatura: 1.0,
     topP: 0.95,
     topK: 64,
+    licenca: 'Apache 2.0',
+    urlLicenca: 'https://ai.google.dev/gemma/docs/gemma_4_license',
   );
 
   /// Tiers disponíveis, do menor para o maior.

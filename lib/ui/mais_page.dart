@@ -475,6 +475,11 @@ class _PainelModeloLocal extends StatelessWidget {
                     ),
                   ],
                 ),
+              const SizedBox(height: 8),
+              Text(
+                'Modelo sob licença ${modelo.licenca}: ${modelo.urlLicenca}',
+                style: const TextStyle(fontSize: 11),
+              ),
             ],
           ),
         );

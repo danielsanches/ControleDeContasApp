@@ -105,6 +105,8 @@ void main() {
         expect(m.contextoMaximo, 4096);
         expect(m.sha256, hasLength(64));
         expect(m.armazenamentoMinimoBytes, greaterThan(m.tamanhoBytes));
+        expect(m.licenca, 'Apache 2.0');
+        expect(m.urlLicenca, startsWith('https://'));
       }
     });
   });
