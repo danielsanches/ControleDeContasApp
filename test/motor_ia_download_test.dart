@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:contas_simples/data/motor_ia_local.dart';
@@ -70,8 +71,12 @@ void main() {
     if (await pasta.exists()) await pasta.delete(recursive: true);
   });
 
-  MotorIaNativo criarMotor(Uri url, {String hash = 'hash-ok'}) => MotorIaNativo(
-    modelo: InfoModeloLocal.qwen35_2b,
+  MotorIaNativo criarMotor(
+    Uri url, {
+    String hash = 'hash-ok',
+    InfoModeloLocal modelo = InfoModeloLocal.qwen35_2b,
+  }) => MotorIaNativo(
+    modelo: modelo,
     url: url,
     tamanhoBytes: dados.length,
     sha256: 'hash-ok',
@@ -81,8 +86,8 @@ void main() {
     esperaEntreTentativas: (_) => Duration.zero,
   );
 
-  File arquivoModelo() =>
-      File('${pasta.path}/modelos_ia/${InfoModeloLocal.qwen35_2b.arquivo}');
+  File arquivoModelo([InfoModeloLocal modelo = InfoModeloLocal.qwen35_2b]) =>
+      File('${pasta.path}/modelos_ia/${modelo.arquivo}');
 
   test('retoma o download de onde parou apos queda de conexao', () async {
     final servidor = _ServidorInstavel(dados, bytesPorConexao: 70000);
@@ -130,6 +135,54 @@ void main() {
 
     expect(motor.estado.value, EstadoModeloLocal.naoBaixado);
     expect(motor.ultimoErro, contains('corrompido'));
+    expect(await arquivoModelo().exists(), isFalse);
+    expect(await File('${arquivoModelo().path}.part').exists(), isFalse);
+  });
+
+  test('nome do arquivo vem do modelo configurado no catalogo', () async {
+    final servidor = _ServidorInstavel(dados, bytesPorConexao: dados.length);
+    await servidor.iniciar();
+    addTearDown(servidor.parar);
+
+    final motor = criarMotor(servidor.url, modelo: InfoModeloLocal.gemma4_e2b);
+    await motor.baixarModelo();
+
+    expect(motor.estado.value, EstadoModeloLocal.pronto);
+    expect(
+      await arquivoModelo(InfoModeloLocal.gemma4_e2b).readAsBytes(),
+      dados,
+    );
+    expect(await arquivoModelo(InfoModeloLocal.qwen35_2b).exists(), isFalse);
+  });
+
+  test('cancelar download descarta o parcial e nao mostra erro', () async {
+    final servidor = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => servidor.close(force: true));
+    var respondeu = Completer<void>();
+    servidor.listen((req) async {
+      final resp = req.response;
+      resp.statusCode = HttpStatus.ok;
+      resp.contentLength = dados.length;
+      resp.add(dados.sublist(0, 1000));
+      await resp.flush();
+      respondeu.complete();
+      // Segura a conexão para o cancelamento acontecer no meio.
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await resp.close();
+    });
+
+    final motor = criarMotor(
+      Uri.parse('http://127.0.0.1:${servidor.port}/modelo'),
+    );
+    final futuro = motor.baixarModelo();
+    await respondeu.future;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    motor.cancelarDownload();
+    await futuro;
+
+    expect(motor.estado.value, EstadoModeloLocal.naoBaixado);
+    expect(motor.progressoDownload.value, 0);
+    expect(motor.ultimoErro, isNull);
     expect(await arquivoModelo().exists(), isFalse);
     expect(await File('${arquivoModelo().path}.part').exists(), isFalse);
   });
