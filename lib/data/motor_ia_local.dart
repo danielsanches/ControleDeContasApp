@@ -1,29 +1,170 @@
 import 'package:flutter/foundation.dart';
 
-enum EstadoModeloLocal {
-  naoBaixado,
-  baixando,
-  pronto,
-  carregado,
-  indisponivel,
-}
+import 'capacidade_dispositivo.dart';
 
-/// Metadados do modelo compacto aberto (Apache 2.0, sem token) usado no Android.
+enum EstadoModeloLocal { naoBaixado, baixando, pronto, carregado, indisponivel }
+
+/// Descritor de um modelo local (GGUF) do catálogo por tier e seus limiares.
 class InfoModeloLocal {
-  static const nome = 'Qwen 2.5 0.5B (Compacto)';
-  static const tamanhoRotulo = '~490 MB';
-  static const arquivo = 'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+  const InfoModeloLocal({
+    required this.id,
+    required this.nome,
+    required this.tamanhoRotulo,
+    required this.arquivo,
+    required this.revisao,
+    required this.url,
+    required this.tamanhoBytes,
+    required this.sha256,
+    required this.ramMinimaBytes,
+    required this.availRamMinimoBytes,
+    required this.armazenamentoMinimoBytes,
+    required this.contextoMaximo,
+    required this.temperatura,
+    required this.topP,
+    required this.topK,
+  });
+
+  final String id;
+  final String nome;
+  final String tamanhoRotulo;
+  final String arquivo;
 
   /// Commit fixo do repositório no Hugging Face: `main` pode mudar de
   /// conteúdo, então o download aponta sempre para esta revisão.
-  static const revisao = '9217f5db79a29953eb74d5343926648285ec7e67';
-  static const url =
-      'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/$revisao/$arquivo';
+  final String revisao;
+  final String url;
 
   /// Tamanho e SHA-256 do arquivo nessa revisão (metadados LFS do Hugging Face).
-  static const tamanhoBytes = 491400032;
-  static const sha256 =
-      '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db';
+  final int tamanhoBytes;
+  final String sha256;
+
+  /// RAM total mínima do aparelho para este tier (piso de 6 GB = 5,2e9 bytes;
+  /// classe 8 GB = 7e9 bytes).
+  final int ramMinimaBytes;
+
+  /// RAM disponível mínima no momento de carregar o modelo (G3).
+  final int availRamMinimoBytes;
+
+  /// Espaço livre mínimo antes do download (arquivo + `.part` + margem).
+  final int armazenamentoMinimoBytes;
+
+  /// Contexto fixado explicitamente no motor e na sessão de chat (tokens).
+  final int contextoMaximo;
+
+  /// Parâmetros de geração recomendados para o modelo.
+  final double temperatura;
+  final double topP;
+  final int topK;
+
+  static const qwen35_2b = InfoModeloLocal(
+    id: 'qwen3.5-2b',
+    nome: 'Qwen3.5 2B',
+    tamanhoRotulo: '~1,28 GB',
+    arquivo: 'Qwen3.5-2B-Q4_K_M.gguf',
+    revisao: 'f6d5376be1edb4d416d56da11e5397a961aca8ae',
+    url:
+        'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/'
+        'f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf',
+    tamanhoBytes: 1280835840,
+    sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
+    ramMinimaBytes: 5200000000,
+    availRamMinimoBytes: 2000000000,
+    armazenamentoMinimoBytes: 3000000000,
+    contextoMaximo: 4096,
+    temperatura: 0.7,
+    topP: 0.8,
+    topK: 20,
+  );
+
+  static const gemma4_e2b = InfoModeloLocal(
+    id: 'gemma4-e2b',
+    nome: 'Gemma 4 E2B',
+    tamanhoRotulo: '~2,62 GB',
+    arquivo: 'gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf',
+    revisao: '66a399f68ddd113b06dff02fca9523e55465d11d',
+    url:
+        'https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/'
+        '66a399f68ddd113b06dff02fca9523e55465d11d/'
+        'gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf',
+    tamanhoBytes: 2620370976,
+    sha256: 'e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889',
+    ramMinimaBytes: 7000000000,
+    availRamMinimoBytes: 3500000000,
+    armazenamentoMinimoBytes: 5000000000,
+    contextoMaximo: 4096,
+    temperatura: 1.0,
+    topP: 0.95,
+    topK: 64,
+  );
+
+  /// Modelo único anterior (Qwen2.5 0.5B). Usado só pela integração legada do
+  /// motor até a parametrização (Fase 2) e removido uma vez em `inicializar()`.
+  static const legado = InfoModeloLocal(
+    id: 'qwen2.5-0.5b',
+    nome: 'Qwen 2.5 0.5B (Compacto)',
+    tamanhoRotulo: '~490 MB',
+    arquivo: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    revisao: '9217f5db79a29953eb74d5343926648285ec7e67',
+    url:
+        'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
+        '9217f5db79a29953eb74d5343926648285ec7e67/'
+        'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    tamanhoBytes: 491400032,
+    sha256: '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db',
+    ramMinimaBytes: 3300000000,
+    availRamMinimoBytes: 0,
+    armazenamentoMinimoBytes: 2000000000,
+    contextoMaximo: 4096,
+    temperatura: 0.35,
+    topP: 0.9,
+    topK: 40,
+  );
+
+  /// Tiers disponíveis, do menor para o maior.
+  static const catalogo = [qwen35_2b, gemma4_e2b];
+
+  /// Escolhe o maior tier que o aparelho suporta; null se nenhum.
+  static InfoModeloLocal? paraDispositivo(CapacidadeDispositivo capacidade) {
+    if (!capacidade.android ||
+        !capacidade.is64Bit ||
+        capacidade.isLowRamDevice) {
+      return null;
+    }
+    InfoModeloLocal? escolhido;
+    for (final modelo in catalogo) {
+      if (capacidade.totalRamBytes < modelo.ramMinimaBytes) continue;
+      if (escolhido == null ||
+          modelo.ramMinimaBytes > escolhido.ramMinimaBytes) {
+        escolhido = modelo;
+      }
+    }
+    return escolhido;
+  }
+
+  /// Texto de status de hardware exibido em Mais > Assistente.
+  static String resumoStatus(CapacidadeDispositivo capacidade) {
+    if (!capacidade.android) {
+      return 'Disponível apenas no Android (modo leve ativo na web).';
+    }
+    if (capacidade.totalRamBytes <= 0) {
+      return 'Não foi possível verificar a memória deste aparelho.';
+    }
+    if (!capacidade.is64Bit) {
+      return 'Desabilitado automaticamente (requer Android 64-bit).';
+    }
+    final modelo = paraDispositivo(capacidade);
+    if (modelo == null) {
+      final ram = (capacidade.totalRamBytes / (1024 * 1024 * 1024))
+          .toStringAsFixed(1)
+          .replaceAll('.', ',');
+      return 'Desabilitado automaticamente ($ram GB de RAM — mínimo 6 GB).';
+    }
+    final ram = (capacidade.totalRamBytes / (1024 * 1024 * 1024))
+        .toStringAsFixed(1)
+        .replaceAll('.', ',');
+    return '$ram GB de RAM detectados — elegível para ${modelo.nome} '
+        '(${modelo.tamanhoRotulo}).';
+  }
 }
 
 /// Interface do motor de IA local (implementação real no Android e stub na Web).

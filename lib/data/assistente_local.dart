@@ -167,6 +167,9 @@ class AssistenteLocal {
   CapacidadeDispositivo _capacidade =
       const CapacidadeDispositivo.indisponivel();
   CapacidadeDispositivo get capacidade => _capacidade;
+  InfoModeloLocal? _modeloLocal;
+  InfoModeloLocal? get modeloLocal => _modeloLocal;
+  bool get suportaModeloLocal => _modeloLocal != null;
   MotorIaLocal get motor => _motor;
   LeitorComprovante get leitorComprovante => _leitorComprovante;
 
@@ -174,13 +177,14 @@ class AssistenteLocal {
       _leitorComprovante.suportado && leituraCupomAtiva.value;
 
   bool get iaAvancadaPronta =>
-      _capacidade.suportaModeloLocal &&
+      suportaModeloLocal &&
       modeloLocalAtivo.value &&
       (_motor.estado.value == EstadoModeloLocal.pronto ||
           _motor.estado.value == EstadoModeloLocal.carregado);
 
   Future<void> carregar() async {
     _capacidade = await _detector.detectar();
+    _modeloLocal = InfoModeloLocal.paraDispositivo(_capacidade);
     final salvoAtivo = await _repo.obterPreferencia(_chaveAtivo);
     ativo.value = salvoAtivo != '0';
 
@@ -191,7 +195,7 @@ class AssistenteLocal {
       leituraCupomAtiva.value = false;
     }
 
-    if (!_capacidade.suportaModeloLocal) {
+    if (!suportaModeloLocal) {
       modeloLocalAtivo.value = false;
       return;
     }
@@ -215,7 +219,7 @@ class AssistenteLocal {
   }
 
   Future<void> definirModeloLocalAtivo(bool valor) async {
-    if (valor && !_capacidade.suportaModeloLocal) {
+    if (valor && !suportaModeloLocal) {
       modeloLocalAtivo.value = false;
       return;
     }

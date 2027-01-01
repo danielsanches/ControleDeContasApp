@@ -22,9 +22,9 @@ class MotorIaNativo implements MotorIaLocal {
     Future<String?> Function(File arquivo)? calcularSha256,
     bool? plataformaSuportada,
     Duration Function(int tentativa)? esperaEntreTentativas,
-  }) : _url = url ?? Uri.parse(InfoModeloLocal.url),
-       _tamanhoBytes = tamanhoBytes ?? InfoModeloLocal.tamanhoBytes,
-       _sha256 = sha256 ?? InfoModeloLocal.sha256,
+  }) : _url = url ?? Uri.parse(InfoModeloLocal.legado.url),
+       _tamanhoBytes = tamanhoBytes ?? InfoModeloLocal.legado.tamanhoBytes,
+       _sha256 = sha256 ?? InfoModeloLocal.legado.sha256,
        _pastaBase = pastaBase ?? getApplicationSupportDirectory,
        _calcularSha256 = calcularSha256 ?? _sha256PeloAndroid,
        _suportado = plataformaSuportada ?? Platform.isAndroid,
@@ -90,7 +90,7 @@ class MotorIaNativo implements MotorIaLocal {
     if (!await pasta.exists()) {
       await pasta.create(recursive: true);
     }
-    return File(p.join(pasta.path, InfoModeloLocal.arquivo));
+    return File(p.join(pasta.path, InfoModeloLocal.legado.arquivo));
   }
 
   @override

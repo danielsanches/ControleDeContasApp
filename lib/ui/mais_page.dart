@@ -213,6 +213,7 @@ class _SeletorAssistente extends StatelessWidget {
   Widget build(BuildContext context) {
     final assistente = app.assistente;
     final cap = assistente.capacidade;
+    final modelo = assistente.modeloLocal;
 
     return Column(
       children: [
@@ -227,9 +228,8 @@ class _SeletorAssistente extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: Theme.of(
-                  context,
-                ).colorScheme.primary.withValues(alpha: 0.14),
+                color: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(13),
               ),
               child: Icon(
@@ -313,18 +313,20 @@ class _SeletorAssistente extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  cap.resumoStatus,
+                  InfoModeloLocal.resumoStatus(cap),
                   style: const TextStyle(fontSize: 12),
                 ),
-                value: cap.suportaModeloLocal && ativo,
-                onChanged: cap.suportaModeloLocal
+                value: modelo != null && ativo,
+                onChanged: modelo != null
                     ? assistente.definirModeloLocalAtivo
                     : null,
               ),
-              if (cap.suportaModeloLocal && ativo)
+              if (modelo != null && ativo)
                 _PainelModeloLocal(
                   motor: assistente.motor,
-                  podeBaixar: cap.espacoParaBaixar,
+                  modelo: modelo,
+                  podeBaixar:
+                      cap.freeStorageBytes >= modelo.armazenamentoMinimoBytes,
                 ),
             ],
           ),
@@ -335,8 +337,13 @@ class _SeletorAssistente extends StatelessWidget {
 }
 
 class _PainelModeloLocal extends StatelessWidget {
-  const _PainelModeloLocal({required this.motor, required this.podeBaixar});
+  const _PainelModeloLocal({
+    required this.motor,
+    required this.modelo,
+    required this.podeBaixar,
+  });
   final MotorIaLocal motor;
+  final InfoModeloLocal modelo;
 
   /// Espaço livre suficiente para baixar (não impede usar nem apagar um
   /// modelo já baixado).
@@ -353,7 +360,7 @@ class _PainelModeloLocal extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${InfoModeloLocal.nome} • ${InfoModeloLocal.tamanhoRotulo}',
+                '${modelo.nome} • ${modelo.tamanhoRotulo}',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
@@ -419,7 +426,9 @@ class _PainelModeloLocal extends StatelessWidget {
                       motor.ultimoErro ??
                           (podeBaixar
                               ? 'Baixe uma única vez (Wi-Fi recomendado). Todos os dados permanecem no aparelho.'
-                              : 'Espaço livre insuficiente (mínimo 2 GB livres para baixar o modelo).'),
+                              : 'Espaço livre insuficiente (mínimo '
+                                    '${(modelo.armazenamentoMinimoBytes / 1000000000).round()} GB '
+                                    'livres para baixar o modelo).'),
                       style: const TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 8),
@@ -434,7 +443,10 @@ class _PainelModeloLocal extends StatelessWidget {
                           children: [
                             FilledButton.tonalIcon(
                               onPressed: podeBaixar ? motor.baixarModelo : null,
-                              icon: const Icon(Icons.download_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                size: 18,
+                              ),
                               label: Text(
                                 parcial
                                     ? 'Continuar download (${(prog * 100).toStringAsFixed(0)}%)'

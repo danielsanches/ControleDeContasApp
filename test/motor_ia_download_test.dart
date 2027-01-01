@@ -76,7 +76,7 @@ void main() {
   );
 
   File arquivoModelo() =>
-      File('${pasta.path}/modelos_ia/${InfoModeloLocal.arquivo}');
+      File('${pasta.path}/modelos_ia/${InfoModeloLocal.legado.arquivo}');
 
   test('retoma o download de onde parou apos queda de conexao', () async {
     final servidor = _ServidorInstavel(dados, bytesPorConexao: 70000);

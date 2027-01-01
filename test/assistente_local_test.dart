@@ -88,32 +88,36 @@ void main() {
   databaseFactory = databaseFactoryFfi;
 
   group('CapacidadeDispositivo e trava de memoria (< 4 GB)', () {
-    test('desabilita modelo local automaticamente em aparelho com menos de 4 GB', () async {
-      final (db, repo) = await _abrirBancoEmMemoria();
-      addTearDown(db.close);
+    test(
+      'desabilita modelo local automaticamente em aparelho com menos de 4 GB',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
 
-      final assistente = AssistenteLocal(
-        repo,
-        detector: _DetectorFalso(
-          const CapacidadeDispositivo(
-            totalRamBytes: 3000000000, // ~2,8 GB (aparelho de 3 GB)
-            availRamBytes: 1200000000,
-            freeStorageBytes: 8000000000,
-            isLowRamDevice: false,
-            is64Bit: true,
-            android: true,
+        final assistente = AssistenteLocal(
+          repo,
+          detector: _DetectorFalso(
+            const CapacidadeDispositivo(
+              totalRamBytes: 3000000000, // ~2,8 GB (aparelho de 3 GB)
+              availRamBytes: 1200000000,
+              freeStorageBytes: 8000000000,
+              isLowRamDevice: false,
+              is64Bit: true,
+              android: true,
+            ),
           ),
-        ),
-      );
-      await assistente.carregar();
+        );
+        await assistente.carregar();
 
-      expect(assistente.capacidade.suportaModeloLocal, isFalse);
-      expect(assistente.modeloLocalAtivo.value, isFalse);
+        expect(assistente.suportaModeloLocal, isFalse);
+        expect(assistente.modeloLocal, isNull);
+        expect(assistente.modeloLocalAtivo.value, isFalse);
 
-      // Mesmo tentando ligar, permanece desabilitado
-      await assistente.definirModeloLocalAtivo(true);
-      expect(assistente.modeloLocalAtivo.value, isFalse);
-    });
+        // Mesmo tentando ligar, permanece desabilitado
+        await assistente.definirModeloLocalAtivo(true);
+        expect(assistente.modeloLocalAtivo.value, isFalse);
+      },
+    );
 
     test('permite habilitar modelo local em Android 64-bit com 6 GB e espaco livre', () async {
       final (db, repo) = await _abrirBancoEmMemoria();
@@ -134,8 +138,8 @@ void main() {
       );
       await assistente.carregar();
 
-      expect(assistente.capacidade.suportaModeloLocal, isTrue);
-      expect(assistente.capacidade.memoriaConfortavel, isTrue);
+      expect(assistente.suportaModeloLocal, isTrue);
+      expect(assistente.modeloLocal, InfoModeloLocal.qwen35_2b);
       expect(assistente.modeloLocalAtivo.value, isFalse);
 
       await assistente.definirModeloLocalAtivo(true);
@@ -226,7 +230,9 @@ void main() {
 
       final contas = await repo.listarContas();
       final cats = await repo.listarTodasCategoriasAtivas();
-      final catDespesa = cats.firstWhere((c) => c.tipo == TipoCategoria.despesa);
+      final catDespesa = cats.firstWhere(
+        (c) => c.tipo == TipoCategoria.despesa,
+      );
 
       await repo.salvarLancamento(
         Lancamento(
@@ -275,7 +281,9 @@ void main() {
 
       final contas = await repo.listarContas();
       final cats = await repo.listarTodasCategoriasAtivas();
-      final catDespesa = cats.firstWhere((c) => c.tipo == TipoCategoria.despesa);
+      final catDespesa = cats.firstWhere(
+        (c) => c.tipo == TipoCategoria.despesa,
+      );
 
       // Historico: R$ 200 em out e nov
       for (final mes in [10, 11]) {
@@ -373,82 +381,89 @@ void main() {
       expect(motor.chamadasGerar, 1);
     });
 
-    test('interpretarTextoInteligente refina categoria via JSON do motor local', () async {
-      final (db, repo) = await _abrirBancoEmMemoria();
-      addTearDown(db.close);
+    test(
+      'interpretarTextoInteligente refina categoria via JSON do motor local',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
 
-      final motor = _MotorIaFalso(
-        resposta: '{"descricao": "Presente aniversário", "categoria": "Lazer"}',
-      );
-      final assistente = AssistenteLocal(
-        repo,
-        detector: _DetectorFalso(
-          const CapacidadeDispositivo(
-            totalRamBytes: 6000000000,
-            availRamBytes: 3000000000,
-            freeStorageBytes: 5000000000,
-            isLowRamDevice: false,
-            is64Bit: true,
-            android: true,
+        final motor = _MotorIaFalso(
+          resposta:
+              '{"descricao": "Presente aniversário", "categoria": "Lazer"}',
+        );
+        final assistente = AssistenteLocal(
+          repo,
+          detector: _DetectorFalso(
+            const CapacidadeDispositivo(
+              totalRamBytes: 6000000000,
+              availRamBytes: 3000000000,
+              freeStorageBytes: 5000000000,
+              isLowRamDevice: false,
+              is64Bit: true,
+              android: true,
+            ),
           ),
-        ),
-        motor: motor,
-      );
-      await assistente.carregar();
-      await assistente.definirModeloLocalAtivo(true);
+          motor: motor,
+        );
+        await assistente.carregar();
+        await assistente.definirModeloLocalAtivo(true);
 
-      final rascunho = await assistente.interpretarTextoInteligente(
-        'presente da tia 120',
-        tipoPadrao: TipoLancamento.despesa,
-        hoje: DateTime(2026, 12, 7),
-        categorias: [
-          Categoria(
-            id: 77,
-            nome: 'Lazer',
-            tipo: TipoCategoria.despesa,
-            icone: 'bi-gift',
-            cor: '#f082ac',
-          ),
-        ],
-        contas: const [],
-        cartoes: const [],
-      );
+        final rascunho = await assistente.interpretarTextoInteligente(
+          'presente da tia 120',
+          tipoPadrao: TipoLancamento.despesa,
+          hoje: DateTime(2026, 12, 7),
+          categorias: [
+            Categoria(
+              id: 77,
+              nome: 'Lazer',
+              tipo: TipoCategoria.despesa,
+              icone: 'bi-gift',
+              cor: '#f082ac',
+            ),
+          ],
+          contas: const [],
+          cartoes: const [],
+        );
 
-      expect(rascunho.valorCentavos, 12000);
-      expect(rascunho.categoriaId, 77);
-      expect(motor.chamadasGerar, 1);
-    });
+        expect(rascunho.valorCentavos, 12000);
+        expect(rascunho.categoriaId, 77);
+        expect(motor.chamadasGerar, 1);
+      },
+    );
 
-    test('explicarCartoes calcula previa de vencimento e melhor dia de compra', () async {
-      final (db, repo) = await _abrirBancoEmMemoria();
-      addTearDown(db.close);
+    test(
+      'explicarCartoes calcula previa de vencimento e melhor dia de compra',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
 
-      final assistente = AssistenteLocal(repo);
-      final previa = AssistenteLocal.previaVencimentoCartao(
-        diaFechamento: 15,
-        diaVencimento: 25,
-        hoje: DateTime(2026, 12, 7),
-      );
-      expect(previa, contains('Dezembro'));
-      expect(previa, contains('25/12'));
-      expect(previa, contains('dia 16'));
+        final assistente = AssistenteLocal(repo);
+        final previa = AssistenteLocal.previaVencimentoCartao(
+          diaFechamento: 15,
+          diaVencimento: 25,
+          hoje: DateTime(2026, 12, 7),
+        );
+        expect(previa, contains('Dezembro'));
+        expect(previa, contains('25/12'));
+        expect(previa, contains('dia 16'));
 
-      final exp = await assistente.explicarCartoes(
-        [Cartao(id: 1, nome: 'Nubank', diaFechamento: 15, diaVencimento: 25)],
-        hoje: DateTime(2026, 12, 7),
-      );
-      expect(exp.usouIaLocal, isFalse);
-      expect(exp.texto, contains('Nubank'));
-      expect(exp.texto, contains('dia 16'));
-    });
+        final exp = await assistente.explicarCartoes([
+          Cartao(id: 1, nome: 'Nubank', diaFechamento: 15, diaVencimento: 25),
+        ], hoje: DateTime(2026, 12, 7));
+        expect(exp.usouIaLocal, isFalse);
+        expect(exp.texto, contains('Nubank'));
+        expect(exp.texto, contains('dia 16'));
+      },
+    );
 
-    test('analisarCategorias sugere apenas categorias que ainda nao existem', () async {
-      final (db, repo) = await _abrirBancoEmMemoria();
-      addTearDown(db.close);
+    test(
+      'analisarCategorias sugere apenas categorias que ainda nao existem',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
 
-      final assistente = AssistenteLocal(repo);
-      final analise = await assistente.analisarCategorias(
-        [
+        final assistente = AssistenteLocal(repo);
+        final analise = await assistente.analisarCategorias([
           Categoria(
             id: 1,
             nome: 'Saúde',
@@ -456,43 +471,39 @@ void main() {
             icone: 'bi-heart-pulse',
             cor: '#ee7674',
           ),
-        ],
-        tipo: TipoCategoria.despesa,
-      );
+        ], tipo: TipoCategoria.despesa);
 
-      expect(analise.sugestoes, isNotEmpty);
-      expect(
-        analise.sugestoes.any((s) => s.nome.toLowerCase() == 'saúde'),
-        isFalse,
-      );
-      expect(analise.explicacao, contains('categorias principais'));
-    });
+        expect(analise.sugestoes, isNotEmpty);
+        expect(
+          analise.sugestoes.any((s) => s.nome.toLowerCase() == 'saúde'),
+          isFalse,
+        );
+        expect(analise.explicacao, contains('categorias principais'));
+      },
+    );
 
     test('analisarCategorias sugere subcategorias para Carro sem repetir existentes', () async {
       final (db, repo) = await _abrirBancoEmMemoria();
       addTearDown(db.close);
 
       final assistente = AssistenteLocal(repo);
-      final analise = await assistente.analisarCategorias(
-        [
-          Categoria(
-            id: 30,
-            nome: 'Carro',
-            tipo: TipoCategoria.despesa,
-            icone: 'bi-car-front',
-            cor: '#6baed6',
-          ),
-          Categoria(
-            id: 31,
-            nome: 'Combustível',
-            tipo: TipoCategoria.despesa,
-            icone: 'bi-fuel-pump',
-            cor: '#6baed6',
-            paiId: 30,
-          ),
-        ],
-        tipo: TipoCategoria.despesa,
-      );
+      final analise = await assistente.analisarCategorias([
+        Categoria(
+          id: 30,
+          nome: 'Carro',
+          tipo: TipoCategoria.despesa,
+          icone: 'bi-car-front',
+          cor: '#6baed6',
+        ),
+        Categoria(
+          id: 31,
+          nome: 'Combustível',
+          tipo: TipoCategoria.despesa,
+          icone: 'bi-fuel-pump',
+          cor: '#6baed6',
+          paiId: 30,
+        ),
+      ], tipo: TipoCategoria.despesa);
 
       final nomesSubs = analise.sugestoesSubcategorias
           .map((s) => s.nome)
@@ -753,8 +764,12 @@ CARTAO DE DEBITO A VISTA
           is64Bit: true,
           android: true,
         );
-        expect(cap.suportaModeloLocal, isTrue);
-        expect(cap.espacoParaBaixar, isFalse);
+        final modelo = InfoModeloLocal.paraDispositivo(cap);
+        expect(modelo, InfoModeloLocal.qwen35_2b);
+        expect(
+          cap.freeStorageBytes >= modelo!.armazenamentoMinimoBytes,
+          isFalse,
+        );
       },
     );
     test('entrada rapida escolhe o valor e nao a quantidade', () async {
