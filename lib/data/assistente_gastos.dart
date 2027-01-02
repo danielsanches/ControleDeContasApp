@@ -28,6 +28,14 @@ class RespostaGastos {
 class AssistenteGastos {
   AssistenteGastos(this._repo) : _consultas = ConsultasGastos(_repo);
 
+  static const exemplos = [
+    'Quanto gastei com Carro nos últimos 6 meses?',
+    'Qual minha maior parcela hoje?',
+    'Quantos meses sem gastar no cartão para a fatura ficar em até R\$ 1.000?',
+    'Como foi meu mês?',
+    'Comparar novembro e dezembro',
+  ];
+
   final Repositorio _repo;
   final ConsultasGastos _consultas;
 
@@ -427,17 +435,14 @@ class AssistenteGastos {
   }
 
   RespostaGastos _ajuda({String? mensagem}) {
-    const exemplos =
-        'Posso responder perguntas como:\n'
-        '• Quanto gastei com Carro nos últimos 6 meses?\n'
-        '• Qual minha maior parcela hoje?\n'
-        '• Quantos meses sem gastar no cartão para a fatura ficar em até R\$ 1.000?\n'
-        '• Como foi meu mês?\n'
-        '• Comparar novembro e dezembro';
+    final lista = exemplos.map((e) => '• $e').join('\n');
+    final exemplosTexto = 'Posso responder perguntas como:\n$lista';
     final temMensagem = mensagem != null && mensagem.trim().isNotEmpty;
     return RespostaGastos(
-      titulo: temMensagem ? 'Não entendi a pergunta' : 'Pergunte sobre seus gastos',
-      texto: temMensagem ? '${mensagem.trim()}\n\n$exemplos' : exemplos,
+      titulo: temMensagem
+          ? 'Não entendi a pergunta'
+          : 'Pergunte sobre seus gastos',
+      texto: temMensagem ? '${mensagem.trim()}\n\n$exemplosTexto' : exemplosTexto,
       tipo: TipoRespostaGastos.ajuda,
     );
   }

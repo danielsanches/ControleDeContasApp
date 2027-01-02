@@ -1,11 +1,13 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../app.dart';
 import '../data/assistente_local.dart';
 import '../models.dart';
 import '../viewmodel/home_viewmodel.dart';
 import 'componentes.dart';
 import 'lancamento_form_page.dart';
+import 'perguntas_gastos_page.dart';
 import 'tema.dart';
 import 'util.dart';
 
@@ -115,6 +117,25 @@ class _HomePageState extends State<HomePage> {
                                   ),
                                 ),
                               ],
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => PerguntasGastosPage(
+                                      servico: app.perguntasGastos,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.forum_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Perguntar aos meus gastos'),
+                              ),
                             ),
                             if (_vm.dica != null) ...[
                               const SizedBox(height: 16),
