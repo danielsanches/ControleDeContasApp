@@ -61,6 +61,16 @@ class _HomePageState extends State<HomePage> {
     MaterialPageRoute(builder: (_) => LancamentoFormPage(tipo: tipo)),
   );
 
+  void _abrirPerguntas() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PerguntasGastosPage(servico: app.perguntasGastos),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
@@ -75,13 +85,18 @@ class _HomePageState extends State<HomePage> {
           child: FundoAuraTopo(
             child: Scaffold(
               backgroundColor: Colors.transparent,
+              floatingActionButton: FloatingActionButton(
+                onPressed: _abrirPerguntas,
+                tooltip: 'Perguntar aos meus gastos',
+                child: const Icon(Icons.auto_awesome),
+              ),
               body: SafeArea(
                 child: !_vm.pronto
                     ? const Center(child: CircularProgressIndicator())
                     : RefreshIndicator(
                         onRefresh: _vm.carregar,
                         child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                           children: [
                             _CabecalhoUsuario(
                               saudacao: saudacao,
@@ -117,25 +132,6 @@ class _HomePageState extends State<HomePage> {
                                   ),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => PerguntasGastosPage(
-                                      servico: app.perguntasGastos,
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.forum_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('Perguntar aos meus gastos'),
-                              ),
                             ),
                             if (_vm.dica != null) ...[
                               const SizedBox(height: 16),

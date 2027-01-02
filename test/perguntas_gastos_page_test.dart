@@ -364,7 +364,12 @@ void main() {
     await tester.pump();
     await _aguardar(tester);
 
-    await tester.tap(find.text('Perguntar aos meus gastos'));
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+    expect(find.byTooltip('Perguntar aos meus gastos'), findsOneWidget);
+    expect(find.text('Perguntar aos meus gastos'), findsNothing);
+
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
     expect(find.byType(PerguntasGastosPage), findsOneWidget);
