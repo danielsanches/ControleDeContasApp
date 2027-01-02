@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'data/assistente_gastos.dart';
 import 'data/assistente_local.dart';
 import 'data/backup.dart';
 import 'data/backup_automatico.dart';
@@ -14,7 +15,9 @@ class App {
   App._(this.repo, this.relatorio, this.backup)
     : seguranca = Seguranca(repo),
       automatico = BackupAutomatico(repo, backup, DestinoSaf()),
-      assistente = AssistenteLocal(repo);
+      assistente = AssistenteLocal(repo) {
+    perguntasGastos = AssistenteGastos(repo);
+  }
 
   final Repositorio repo;
   final RelatorioServico relatorio;
@@ -22,6 +25,7 @@ class App {
   final Seguranca seguranca;
   final BackupAutomatico automatico;
   final AssistenteLocal assistente;
+  late final AssistenteGastos perguntasGastos;
 
   /// Incrementado a cada alteração de dados; as telas escutam para recarregar.
   final ValueNotifier<int> mudancas = ValueNotifier(0);

@@ -134,6 +134,48 @@ class ResultadoComprovante {
   final String resumoPagamento;
 }
 
+/// Resumo determinístico do mês (também usado como fallback na explicação com
+/// IA e na pergunta "Como foi meu mês?").
+String resumoMensalDeterministico(
+  Relatorio rel, {
+  required int ano,
+  required int mes,
+}) {
+  final mesNome = '${nomeMes(mes)} de $ano';
+  if (rel.totalReceitas == 0 && rel.totalDespesas == 0) {
+    return 'Ainda não há receitas nem despesas registradas em $mesNome. '
+        'Assim que você adicionar seus primeiros lançamentos, mostro o resumo aqui.';
+  }
+
+  final top3 = rel.despesas.take(3).toList();
+  final linhas = <String>[];
+  if (rel.saldoLiquido >= 0) {
+    linhas.add(
+      '• Em $mesNome você somou ${formatarMoeda(rel.totalReceitas)} em receitas e '
+      '${formatarMoeda(rel.totalDespesas)} em despesas, fechando com saldo positivo de ${formatarMoeda(rel.saldoLiquido)}.',
+    );
+  } else {
+    linhas.add(
+      '• Em $mesNome as despesas (${formatarMoeda(rel.totalDespesas)}) ficaram '
+      '${formatarMoeda(rel.saldoLiquido.abs())} acima das receitas (${formatarMoeda(rel.totalReceitas)}).',
+    );
+  }
+  if (top3.isNotEmpty) {
+    final maior = top3.first;
+    linhas.add(
+      '• Seu maior foco de gasto foi ${maior.nome} (${formatarMoeda(maior.valor)}, '
+      '${maior.percentual.toStringAsFixed(0)}% das despesas).',
+    );
+    if (top3.length > 1) {
+      final demais = top3.skip(1).map((c) => c.nome).join(' e ');
+      linhas.add(
+        '• Logo atrás vieram $demais — vale acompanhar esses grupos no próximo mês.',
+      );
+    }
+  }
+  return linhas.join('\n\n');
+}
+
 /// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
 /// Também coordena o modelo SLM local opcional (Camada 2) respeitando a RAM.
 class AssistenteLocal {
@@ -670,9 +712,7 @@ class AssistenteLocal {
     final mesNome = '${nomeMes(mes)} de $ano';
     if (rel.totalReceitas == 0 && rel.totalDespesas == 0) {
       return ExplicacaoMensal(
-        texto:
-            'Ainda não há receitas nem despesas registradas em $mesNome. '
-            'Assim que você adicionar seus primeiros lançamentos, mostro o resumo aqui.',
+        texto: resumoMensalDeterministico(rel, ano: ano, mes: mes),
         usouIaLocal: false,
       );
     }
@@ -705,33 +745,10 @@ class AssistenteLocal {
       }
     }
 
-    // Fallback determinístico 100% exato (também usado quando o modelo não está baixado)
-    final linhas = <String>[];
-    if (rel.saldoLiquido >= 0) {
-      linhas.add(
-        '• Em $mesNome você somou ${formatarMoeda(rel.totalReceitas)} em receitas e '
-        '${formatarMoeda(rel.totalDespesas)} em despesas, fechando com saldo positivo de ${formatarMoeda(rel.saldoLiquido)}.',
-      );
-    } else {
-      linhas.add(
-        '• Em $mesNome as despesas (${formatarMoeda(rel.totalDespesas)}) ficaram '
-        '${formatarMoeda(rel.saldoLiquido.abs())} acima das receitas (${formatarMoeda(rel.totalReceitas)}).',
-      );
-    }
-    if (top3.isNotEmpty) {
-      final maior = top3.first;
-      linhas.add(
-        '• Seu maior foco de gasto foi ${maior.nome} (${formatarMoeda(maior.valor)}, '
-        '${maior.percentual.toStringAsFixed(0)}% das despesas).',
-      );
-      if (top3.length > 1) {
-        final demais = top3.skip(1).map((c) => c.nome).join(' e ');
-        linhas.add(
-          '• Logo atrás vieram $demais — vale acompanhar esses grupos no próximo mês.',
-        );
-      }
-    }
-    return ExplicacaoMensal(texto: linhas.join('\n\n'), usouIaLocal: false);
+    return ExplicacaoMensal(
+      texto: resumoMensalDeterministico(rel, ano: ano, mes: mes),
+      usouIaLocal: false,
+    );
   }
 
   /// Calcula uma prévia instantânea de quando uma compra feita em [hoje] entra

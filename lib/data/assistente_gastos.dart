@@ -1,0 +1,444 @@
+import '../models.dart';
+import '../ui/util.dart';
+import 'assistente_local.dart';
+import 'consultas_gastos.dart';
+import 'perguntas_gastos.dart';
+import 'repositorio.dart';
+
+enum TipoRespostaGastos { resposta, escolha, ajuda }
+
+class RespostaGastos {
+  const RespostaGastos({
+    this.titulo,
+    required this.texto,
+    this.tipo = TipoRespostaGastos.resposta,
+    this.escolha,
+    this.opcoes = const [],
+  });
+
+  final String? titulo;
+  final String texto;
+  final TipoRespostaGastos tipo;
+  final EscolhaGastos? escolha;
+  final List<OpcaoEscolha> opcoes;
+}
+
+/// Responde perguntas em pt-BR sobre os gastos: interpreta a pergunta de forma
+/// determinística, consulta os números reais (somente leitura) e monta o texto.
+class AssistenteGastos {
+  AssistenteGastos(this._repo) : _consultas = ConsultasGastos(_repo);
+
+  final Repositorio _repo;
+  final ConsultasGastos _consultas;
+
+  Future<RespostaGastos> responder(String pergunta, {DateTime? hoje}) async {
+    final texto = pergunta.trim();
+    if (texto.isEmpty) return _ajuda();
+    final agora = hoje ?? DateTime.now();
+    final categorias = await _repo.listarTodasCategorias();
+    final cartoes = await _repo.listarCartoes();
+    final interpretacao = interpretarPerguntaGastos(
+      texto,
+      categorias: categorias,
+      cartoes: cartoes,
+      hoje: agora,
+    );
+    return _paraResposta(interpretacao, categorias, cartoes, agora);
+  }
+
+  Future<RespostaGastos> responderEscolha(
+    EscolhaGastos escolha,
+    OpcaoEscolha opcao, {
+    DateTime? hoje,
+  }) async {
+    final agora = hoje ?? DateTime.now();
+    final categorias = await _repo.listarTodasCategorias();
+    final cartoes = await _repo.listarCartoes();
+    final pergunta = aplicarEscolhaGastos(escolha, opcao);
+    return _executar(pergunta, categorias, cartoes, agora);
+  }
+
+  Future<RespostaGastos> _paraResposta(
+    InterpretacaoPergunta interpretacao,
+    List<Categoria> categorias,
+    List<Cartao> cartoes,
+    DateTime hoje,
+  ) async {
+    switch (interpretacao) {
+      case InterpretacaoReconhecida(:final pergunta):
+        return _executar(pergunta, categorias, cartoes, hoje);
+      case InterpretacaoPrecisaEscolher(:final escolha, :final opcoes):
+        final opcoesFinais = opcoes.isNotEmpty
+            ? opcoes
+            : (escolha.campo == CampoEscolha.categoria
+                  ? await _sugestoesCategoria(escolha.pendente, categorias, hoje)
+                  : _opcoesCartao(cartoes));
+        if (opcoesFinais.isEmpty) return _ajuda(mensagem: escolha.mensagem);
+        return RespostaGastos(
+          titulo: escolha.campo == CampoEscolha.categoria
+              ? 'Escolha a categoria'
+              : 'Escolha o cartão',
+          texto: escolha.mensagem ?? 'Escolha uma das opções:',
+          tipo: TipoRespostaGastos.escolha,
+          escolha: escolha,
+          opcoes: opcoesFinais,
+        );
+      case InterpretacaoNaoReconhecida(:final mensagem):
+        return _ajuda(mensagem: mensagem);
+    }
+  }
+
+  Future<RespostaGastos> _executar(
+    PerguntaGastos pergunta,
+    List<Categoria> categorias,
+    List<Cartao> cartoes,
+    DateTime hoje,
+  ) async {
+    switch (pergunta.intencao) {
+      case IntencaoGastos.gastoCategoriaPeriodo:
+        return _executarGastoCategoria(pergunta, categorias, hoje);
+      case IntencaoGastos.maiorParcela:
+        return _executarMaiorParcela(hoje);
+      case IntencaoGastos.simularFatura:
+        return _executarSimularFatura(pergunta, cartoes, hoje);
+      case IntencaoGastos.compararMeses:
+        return _executarCompararMeses(pergunta);
+      case IntencaoGastos.resumoMes:
+        return _executarResumoMes(pergunta, hoje);
+    }
+  }
+
+  Future<RespostaGastos> _executarGastoCategoria(
+    PerguntaGastos pergunta,
+    List<Categoria> categorias,
+    DateTime hoje,
+  ) async {
+    if (!pergunta.semCategoria) {
+      final id = pergunta.categoriaId;
+      final existe = id != null && categorias.any((c) => c.id == id);
+      if (!existe) return _ajuda(mensagem: 'Escolha uma categoria de despesa.');
+    }
+    final meses = pergunta.meses;
+    late DateTime mesInicial;
+    late DateTime mesFinal;
+    if (meses != null) {
+      if (meses < 1 || meses > 24) {
+        return _ajuda(mensagem: 'Posso analisar períodos de 1 a 24 meses.');
+      }
+      final periodo = periodoMesesAte(hoje, meses);
+      mesInicial = periodo.$1;
+      mesFinal = periodo.$2;
+    } else {
+      final base = pergunta.mes ?? DateTime(hoje.year, hoje.month, 1);
+      mesInicial = DateTime(base.year, base.month, 1);
+      mesFinal = mesInicial;
+    }
+    final gasto = await _consultas.gastoPorCategoria(
+      categoriaId: pergunta.semCategoria ? null : pergunta.categoriaId,
+      mesInicial: mesInicial,
+      mesFinal: mesFinal,
+    );
+    return RespostaGastos(
+      titulo: 'Gastos com ${gasto.nomeCategoria}',
+      texto: _textoGastoCategoria(gasto, mesInicial, mesFinal, meses),
+    );
+  }
+
+  Future<RespostaGastos> _executarMaiorParcela(DateTime hoje) async {
+    final parcela = await _consultas.maiorParcelaNoMes(hoje);
+    final mes = _mesAno(DateTime(hoje.year, hoje.month, 1));
+    if (parcela == null) {
+      return RespostaGastos(
+        titulo: 'Maior parcela de $mes',
+        texto: 'Nenhuma parcela ativa em $mes.',
+      );
+    }
+    final l = parcela.lancamento;
+    final descricao = l.descricao.trim().isEmpty
+        ? 'Sem descrição'
+        : l.descricao.trim();
+    final numero = l.numeroParcela ?? '${l.parcela}/${l.parcelas}';
+    final origem = parcela.origemNome == null
+        ? ''
+        : (parcela.noCartao
+              ? ' no cartão ${parcela.origemNome}'
+              : ' na conta ${parcela.origemNome}');
+    final restantes = switch (parcela.restantes) {
+      0 => 'Esta é a última parcela.',
+      1 => 'Resta 1 parcela depois desta.',
+      _ => 'Restam ${parcela.restantes} parcelas depois desta.',
+    };
+    return RespostaGastos(
+      titulo: 'Maior parcela de $mes',
+      texto:
+          'A maior parcela de $mes é $descricao ($numero): '
+          '${formatarMoeda(l.valor)}$origem.\n\n$restantes',
+    );
+  }
+
+  Future<RespostaGastos> _executarSimularFatura(
+    PerguntaGastos pergunta,
+    List<Cartao> cartoes,
+    DateTime hoje,
+  ) async {
+    final alvo = pergunta.valorAlvoCentavos;
+    if (alvo == null || alvo <= 0) {
+      return _ajuda(
+        mensagem:
+            'Informe o valor da fatura que você quer atingir, ex.: R\$ 1.000.',
+      );
+    }
+    final projecao = await _consultas.simularFatura(
+      valorAlvoCentavos: alvo,
+      cartaoId: pergunta.cartaoId,
+      hoje: hoje,
+    );
+    String? nomeCartao;
+    if (pergunta.cartaoId != null) {
+      for (final c in cartoes) {
+        if (c.id == pergunta.cartaoId) {
+          nomeCartao = c.nome;
+          break;
+        }
+      }
+    }
+    return RespostaGastos(
+      titulo: 'Simulação de fatura',
+      texto: _textoSimulacaoFatura(projecao, nomeCartao),
+    );
+  }
+
+  Future<RespostaGastos> _executarCompararMeses(PerguntaGastos pergunta) async {
+    final a = pergunta.mesA;
+    final b = pergunta.mesB;
+    if (a == null || b == null) {
+      return _ajuda(
+        mensagem: 'Informe dois meses para comparar, ex.: novembro e dezembro.',
+      );
+    }
+    final mesA = DateTime(a.year, a.month, 1);
+    final mesB = DateTime(b.year, b.month, 1);
+    final titulo =
+        'Comparação: ${_mesAnoCapitalizado(mesA)} x ${_mesAnoCapitalizado(mesB)}';
+    if (mesA.year == mesB.year && mesA.month == mesB.month) {
+      return RespostaGastos(
+        titulo: titulo,
+        texto:
+            'Os dois meses são iguais (${_mesAno(mesA)}). '
+            'Informe dois meses diferentes para comparar.',
+      );
+    }
+    final comp = await _consultas.compararMeses(mesA: mesA, mesB: mesB);
+    return RespostaGastos(
+      titulo:
+          'Comparação: ${_mesAnoCapitalizado(comp.mesA)} x ${_mesAnoCapitalizado(comp.mesB)}',
+      texto: _textoComparacao(comp),
+    );
+  }
+
+  Future<RespostaGastos> _executarResumoMes(
+    PerguntaGastos pergunta,
+    DateTime hoje,
+  ) async {
+    final base = pergunta.mes ?? DateTime(hoje.year, hoje.month, 1);
+    final mes = DateTime(base.year, base.month, 1);
+    final rel = await _consultas.resumoMes(mes.year, mes.month);
+    return RespostaGastos(
+      titulo: 'Resumo de ${_mesAno(mes)}',
+      texto: resumoMensalDeterministico(rel, ano: mes.year, mes: mes.month),
+    );
+  }
+
+  Future<List<OpcaoEscolha>> _sugestoesCategoria(
+    PerguntaGastos pendente,
+    List<Categoria> categorias,
+    DateTime hoje,
+  ) async {
+    late DateTime mesInicial;
+    late DateTime mesFinal;
+    final meses = pendente.meses;
+    if (meses != null && meses >= 1 && meses <= 24) {
+      final periodo = periodoMesesAte(hoje, meses);
+      mesInicial = periodo.$1;
+      mesFinal = periodo.$2;
+    } else {
+      final base = pendente.mes ?? DateTime(hoje.year, hoje.month, 1);
+      mesInicial = DateTime(base.year, base.month, 1);
+      mesFinal = mesInicial;
+    }
+    final gastos = await _consultas.gastosPorCategoriaPaiNoPeriodo(
+      mesInicial: mesInicial,
+      mesFinal: mesFinal,
+    );
+    final ativas = categorias
+        .where(
+          (c) =>
+              c.tipo == TipoCategoria.despesa &&
+              c.paiId == null &&
+              !c.arquivada &&
+              c.id != null,
+        )
+        .toList();
+    ativas.sort((a, b) {
+      final porValor = (gastos[b.id] ?? 0).compareTo(gastos[a.id] ?? 0);
+      if (porValor != 0) return porValor;
+      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    });
+    final opcoes = [
+      for (final c in ativas.take(5)) OpcaoEscolha(id: c.id, rotulo: c.nome),
+    ];
+    if ((gastos[0] ?? 0) > 0) {
+      opcoes.add(
+        const OpcaoEscolha(
+          id: null,
+          rotulo: 'Sem categoria',
+          semCategoria: true,
+        ),
+      );
+    }
+    return opcoes;
+  }
+
+  List<OpcaoEscolha> _opcoesCartao(List<Cartao> cartoes) => [
+    for (final c in cartoes)
+      if (c.id != null) OpcaoEscolha(id: c.id, rotulo: c.nome),
+    const OpcaoEscolha(id: null, rotulo: 'Todos os cartões'),
+  ];
+
+  String _mesAno(DateTime m) =>
+      '${nomeMes(m.month).toLowerCase()} de ${m.year}';
+
+  String _mesAnoCapitalizado(DateTime m) =>
+      '${nomeMes(m.month)} de ${m.year}';
+
+  String _mesCurto(DateTime m) =>
+      '${nomeMes(m.month).substring(0, 3)}/${m.year}';
+
+  String _textoGastoCategoria(
+    GastoCategoriaPeriodo gasto,
+    DateTime mesInicial,
+    DateTime mesFinal,
+    int? meses,
+  ) {
+    final mesmoMes =
+        mesInicial.year == mesFinal.year &&
+        mesInicial.month == mesFinal.month;
+    final periodo = mesmoMes
+        ? 'em ${_mesAno(mesFinal)}'
+        : (meses != null
+              ? 'nos últimos $meses ${meses == 1 ? 'mês' : 'meses'} '
+                    '(${_mesAno(mesInicial)} a ${_mesAno(mesFinal)})'
+              : 'de ${_mesAno(mesInicial)} a ${_mesAno(mesFinal)}');
+    if (gasto.total == 0) {
+      return 'Não encontrei gastos com ${gasto.nomeCategoria} $periodo.';
+    }
+    final cabecalho = mesmoMes
+        ? 'Em ${_mesAno(mesInicial)} você gastou '
+              '${formatarMoeda(gasto.total)} com ${gasto.nomeCategoria}.'
+        : 'Você gastou ${formatarMoeda(gasto.total)} com '
+              '${gasto.nomeCategoria} $periodo.';
+    final quebra = gasto.meses
+        .where((m) => m.valor > 0)
+        .map((m) => '• ${_mesCurto(m.mes)}: ${formatarMoeda(m.valor)}')
+        .join('\n');
+    return quebra.isEmpty ? cabecalho : '$cabecalho\n\n$quebra';
+  }
+
+  String _textoSimulacaoFatura(ProjecaoFatura projecao, String? nomeCartao) {
+    final alvo = formatarMoeda(projecao.valorAlvoCentavos);
+    final escopo = nomeCartao == null
+        ? 'a soma de todos os cartões'
+        : 'o cartão $nomeCartao';
+    const regra =
+        'A projeção considera só parcelas e despesas fixas já cadastradas, '
+        'sem novas compras.';
+    switch (projecao.resultado) {
+      case ResultadoSimulacaoFatura.semDados:
+        if (nomeCartao != null) {
+          return 'Não há lançamentos no cartão $nomeCartao para simular a fatura.';
+        }
+        return 'Não há faturas de cartão para simular.';
+      case ResultadoSimulacaoFatura.jaAbaixo:
+        final atual = projecao.meses.first;
+        return 'A fatura projetada já está em até $alvo hoje '
+            '(${_mesAno(atual.mes)}: ${formatarMoeda(atual.total)}) e continua '
+            'assim nos próximos ${ProjecaoFatura.horizonteMeses} meses, '
+            'considerando $escopo.\n\n$regra';
+      case ResultadoSimulacaoFatura.atingeEmMeses:
+        final m = projecao.mesesNecessarios!;
+        final alvoMes = projecao.meses[m];
+        final atual = projecao.meses.first;
+        final prazo = m == 1 ? 'Será 1 mês' : 'Serão $m meses';
+        return '$prazo sem novos gastos no cartão para a fatura ficar em até $alvo.\n\n'
+            'Hoje (${_mesAno(atual.mes)}) a fatura projetada é '
+            '${formatarMoeda(atual.total)}. Em ${_mesAno(alvoMes.mes)} ela fica '
+            'em ${formatarMoeda(alvoMes.total)}, considerando $escopo.\n\n$regra';
+      case ResultadoSimulacaoFatura.naoAtinge:
+        final cabecalho =
+            'Mesmo sem novos gastos, a fatura projetada não fica em até $alvo '
+            'nos próximos ${ProjecaoFatura.horizonteMeses} meses, considerando $escopo.';
+        final detalhe =
+            projecao.fixosCartaoUltimoMes > projecao.valorAlvoCentavos
+            ? 'Há recorrências fixas no cartão somando '
+                  '${formatarMoeda(projecao.fixosCartaoUltimoMes)} por mês; '
+                  'enquanto elas existirem, a fatura não cai abaixo desse valor.'
+            : 'A menor projeção do período é '
+                  '${formatarMoeda(projecao.menorProjecao)}.';
+        return '$cabecalho\n\n$detalhe\n\n$regra';
+    }
+  }
+
+  String _textoComparacao(ComparacaoMeses comp) {
+    if (comp.semDados) {
+      return 'Não há lançamentos em ${_mesAno(comp.mesA)} nem em '
+          '${_mesAno(comp.mesB)}.';
+    }
+    final linhas = <String>[
+      '${_mesAnoCapitalizado(comp.mesA)} → ${_mesAnoCapitalizado(comp.mesB)}',
+      'Receitas: ${formatarMoeda(comp.receitasA)} → ${formatarMoeda(comp.receitasB)}',
+      'Despesas: ${formatarMoeda(comp.despesasA)} → ${formatarMoeda(comp.despesasB)}',
+      'Saldo: ${formatarMoeda(comp.saldoA)} → ${formatarMoeda(comp.saldoB)}',
+    ];
+    if (comp.diferencas.isEmpty) {
+      linhas
+        ..add('')
+        ..add('As despesas por categoria ficaram iguais entre os meses.');
+      return linhas.join('\n');
+    }
+    linhas
+      ..add('')
+      ..add('Maiores diferenças nas despesas:');
+    for (final d in comp.diferencas) {
+      final variacao = switch (d.variacao) {
+        VariacaoDiferencaMeses.novo => 'novo',
+        VariacaoDiferencaMeses.sumiu => 'sumiu',
+        VariacaoDiferencaMeses.percentual =>
+          '${d.percentual >= 0 ? '+' : ''}${d.percentual.toStringAsFixed(0)}%',
+      };
+      final delta = d.diferenca >= 0
+          ? '+${formatarMoeda(d.diferenca)}'
+          : '-${formatarMoeda(d.diferenca.abs())}';
+      linhas.add(
+        '• ${d.nome}: ${formatarMoeda(d.valorA)} → ${formatarMoeda(d.valorB)} '
+        '($delta, $variacao)',
+      );
+    }
+    return linhas.join('\n');
+  }
+
+  RespostaGastos _ajuda({String? mensagem}) {
+    const exemplos =
+        'Posso responder perguntas como:\n'
+        '• Quanto gastei com Carro nos últimos 6 meses?\n'
+        '• Qual minha maior parcela hoje?\n'
+        '• Quantos meses sem gastar no cartão para a fatura ficar em até R\$ 1.000?\n'
+        '• Como foi meu mês?\n'
+        '• Comparar novembro e dezembro';
+    final temMensagem = mensagem != null && mensagem.trim().isNotEmpty;
+    return RespostaGastos(
+      titulo: temMensagem ? 'Não entendi a pergunta' : 'Pergunte sobre seus gastos',
+      texto: temMensagem ? '${mensagem.trim()}\n\n$exemplos' : exemplos,
+      tipo: TipoRespostaGastos.ajuda,
+    );
+  }
+}

@@ -471,6 +471,23 @@ class ConsultasGastos {
     return totais;
   }
 
+  /// Total de despesas por categoria principal no período (chave 0 = "Sem
+  /// categoria"), incluindo fixos projetados. Somente leitura.
+  Future<Map<int, int>> gastosPorCategoriaPaiNoPeriodo({
+    required DateTime mesInicial,
+    required DateTime mesFinal,
+  }) async {
+    final i0 = indiceMes(mesInicial);
+    final i1 = indiceMes(mesFinal);
+    final inicioIndice = i0 <= i1 ? i0 : i1;
+    final fimIndice = i0 <= i1 ? i1 : i0;
+    final de = dataNoMes(inicioIndice, 1);
+    final ate = dataNoMes(fimIndice + 1, 1);
+    final categorias = await _carregarCategorias();
+    final lancamentos = await _lancamentosNoPeriodo(de, ate);
+    return _totaisDoMes(lancamentos, categorias).despesasPorPai;
+  }
+
   (int, String) _categoriaPai(
     Lancamento l,
     Map<int, Categoria> categorias,
