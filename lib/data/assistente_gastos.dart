@@ -1,6 +1,7 @@
 import '../models.dart';
 import '../ui/util.dart';
 import 'assistente_local.dart';
+import 'consulta_sql_gastos.dart';
 import 'consultas_gastos.dart';
 import 'perguntas_gastos.dart';
 import 'repositorio.dart';
@@ -73,7 +74,8 @@ class RespostaGastos {
 /// Responde perguntas em pt-BR sobre os gastos: interpreta a pergunta de forma
 /// determinística, consulta os números reais (somente leitura) e monta o texto.
 /// Se o modelo local estiver pronto e o determinístico não reconhecer a frase,
-/// usa a IA local só para extrair a intenção em JSON.
+/// usa a IA local para gerar uma consulta SQL somente leitura sobre as tabelas
+/// financeiras e resume o resultado.
 class AssistenteGastos {
   AssistenteGastos(this._repo, this._assistente)
     : _consultas = ConsultasGastos(_repo);
@@ -106,39 +108,210 @@ class AssistenteGastos {
       cartoes: cartoes,
       hoje: agora,
     );
-    if (interpretacao is! InterpretacaoNaoReconhecida ||
-        !_assistente.iaAvancadaPronta) {
+    final iaPronta = _assistente.iaAvancadaPronta;
+    if (_usarDeterministico(interpretacao, texto, iaPronta)) {
       return _paraResposta(interpretacao, categorias, cartoes, agora);
     }
 
     aoUsarIa?.call();
-    final categoriasPrompt = await _categoriasParaPrompt(categorias, agora);
-    final resposta = await _assistente.interpretarIntencaoGastos(
-      pergunta: texto,
-      hoje: agora,
-      categorias: categoriasPrompt,
-      cartoes: [for (final c in cartoes) c.nome],
-    );
-    if (resposta == null) return _ajuda(mensagem: interpretacao.mensagem);
-    final mapa = extrairJsonResposta(resposta);
-    final interpretacaoIa = interpretarJsonGastos(
-      mapa,
-      categorias: categorias,
-      cartoes: cartoes,
-      hoje: agora,
-      pergunta: texto,
-    );
-    if (interpretacaoIa is InterpretacaoNaoReconhecida) {
-      return _ajuda(mensagem: interpretacao.mensagem);
+    final mensagemOriginal = switch (interpretacao) {
+      InterpretacaoNaoReconhecida(:final mensagem) => mensagem,
+      InterpretacaoPrecisaEscolher(:final escolha) => escolha.mensagem,
+      InterpretacaoReconhecida() => null,
+    };
+    return _responderComIa(texto, mensagemOriginal, agora);
+  }
+
+  bool _usarDeterministico(
+    InterpretacaoPergunta interpretacao,
+    String texto,
+    bool iaPronta,
+  ) {
+    if (!iaPronta) return true;
+    switch (interpretacao) {
+      case InterpretacaoNaoReconhecida():
+        return false;
+      case InterpretacaoPrecisaEscolher(:final escolha):
+        // Simulação de fatura usa projeção de fixos que o SQL não reproduz;
+        // nas demais, a IA consulta o banco em vez de pedir categoria.
+        return escolha.pendente.intencao == IntencaoGastos.simularFatura;
+      case InterpretacaoReconhecida(:final pergunta):
+        if (pergunta.intencao == IntencaoGastos.simularFatura) return true;
+        if (pergunta.intencao == IntencaoGastos.gastoCategoriaPeriodo) {
+          if (pergunta.categoriaId == null && !pergunta.semCategoria) {
+            return false;
+          }
+          return !_temQualificadorIgnorado(texto);
+        }
+        if (pergunta.intencao == IntencaoGastos.maiorParcela) {
+          return !RegExp(
+            r'\b(cartao|cartoes|conta|contas|categoria|categorias|descricao|estabelecimento)\b',
+          ).hasMatch(normalizarTextoGastos(texto));
+        }
+        return true;
     }
-    return _paraResposta(
-      interpretacaoIa,
-      categorias,
-      cartoes,
-      agora,
+  }
+
+  bool _temQualificadorIgnorado(String texto) {
+    final norm = normalizarTextoGastos(texto);
+    if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(norm)) return true;
+    return RegExp(
+      r'\b(cartao|cartoes|conta|contas|receita|receitas|recebi|ganhei|salario|'
+      r'ano passado|ano retrasado|este ano|esse ano|neste ano|nesse ano|'
+      r'semestre|trimestre|semana|semanas|dia|dias|hoje|ontem|anteontem|desde|'
+      r'acumulado|fixos?|fixas?|parcelad[oa]s?|parcelas?|pendentes?|'
+      r'confirmad[oa]s?|descricao|estabelecimento|mes passado|mes que vem|'
+      r'proximo mes|esse mes|este mes)\b',
+    ).hasMatch(norm);
+  }
+
+  Future<RespostaGastos> _responderComIa(
+    String pergunta,
+    String? mensagemOriginal,
+    DateTime hoje,
+  ) async {
+    String? correcao;
+    for (var tentativa = 0; tentativa < 2; tentativa++) {
+      final sqlBruto = await _assistente.gerarSqlGastos(
+        pergunta: pergunta,
+        hoje: hoje,
+        correcao: correcao,
+      );
+      if (sqlBruto == null) return _ajuda(mensagem: mensagemOriginal);
+      final sql = extrairSqlGastos(sqlBruto);
+      if (sql == null) return _ajuda(mensagem: mensagemOriginal);
+      try {
+        final resultado = await executarSqlLeituraGastos(_repo.db, sql);
+        return _respostaComResultadoSql(pergunta, resultado, hoje);
+      } on SqlGastosInvalido catch (e) {
+        if (tentativa == 1) {
+          return _ajuda(
+            mensagem:
+                'Não consegui montar uma consulta válida para essa pergunta.',
+          );
+        }
+        correcao =
+            'a consulta foi recusada (${e.mensagem}). Use apenas um SELECT '
+            'válido nas tabelas financeiras.';
+      } catch (e) {
+        if (tentativa == 1) {
+          return _ajuda(
+            mensagem: 'Não consegui consultar seus dados para essa pergunta.',
+          );
+        }
+        final erro = '$e';
+        correcao =
+            'o SQLite retornou erro: '
+            '${erro.length > 300 ? erro.substring(0, 300) : erro}. '
+            'Corrija a consulta.';
+      }
+    }
+    return _ajuda(mensagem: mensagemOriginal);
+  }
+
+  Future<RespostaGastos> _respostaComResultadoSql(
+    String pergunta,
+    ResultadoConsultaGastos resultado,
+    DateTime hoje,
+  ) async {
+    if (resultado.vazio) {
+      return const RespostaGastos(
+        titulo: 'Resposta',
+        texto: 'Não encontrei dados para responder a essa pergunta.',
+        usouIaLocal: true,
+      );
+    }
+
+    final resumoBruto = await _assistente.responderComResultadoGastos(
+      pergunta: pergunta,
+      hoje: hoje,
+      resultado: resultado,
+    );
+    final resumo = resumoBruto == null
+        ? null
+        : _formatarDatasIsoNoResumo(resumoBruto);
+    final blocos = <BlocoRespostaGastos>[];
+    if (resumo != null) blocos.add(TextoRespostaGastos(resumo));
+    final mostrarTabela =
+        resumo == null ||
+        resultado.colunas.length > 1 ||
+        resultado.linhas.length > 1;
+    if (mostrarTabela) {
+      if (resumo == null) {
+        blocos.add(
+          const TextoRespostaGastos(
+            'Encontrei estes dados para a sua pergunta:',
+          ),
+        );
+      }
+      if (resultado.truncado) {
+        blocos.add(
+          TextoRespostaGastos(
+            'Mostrando as primeiras ${resultado.linhas.length} de '
+            '${resultado.totalLinhas} linhas:',
+          ),
+        );
+      }
+      blocos.add(_tabelaDoResultado(resultado));
+    }
+    return RespostaGastos(
+      titulo: 'Resposta',
+      texto: resumo ?? 'Encontrei estes dados para a sua pergunta.',
+      blocos: blocos,
       usouIaLocal: true,
     );
   }
+
+  TabelaRespostaGastos _tabelaDoResultado(ResultadoConsultaGastos resultado) {
+    final direita = <int>[];
+    for (var c = 0; c < resultado.colunas.length; c++) {
+      var temNumero = false;
+      var todasNumericas = true;
+      for (final linha in resultado.linhas) {
+        final v = linha[c];
+        if (v == null) continue;
+        if (v is num) {
+          temNumero = true;
+        } else {
+          todasNumericas = false;
+        }
+      }
+      if (temNumero && todasNumericas) direita.add(c);
+    }
+    return TabelaRespostaGastos(
+      colunas: [
+        for (var i = 0; i < resultado.colunas.length; i++)
+          _tituloColuna(resultado.colunas[i], i),
+      ],
+      linhas: [
+        for (final linha in resultado.linhas)
+          [
+            for (var c = 0; c < resultado.colunas.length; c++)
+              formatarCelulaGastos(resultado.colunas[c], linha[c]),
+          ],
+      ],
+      direita: direita,
+    );
+  }
+
+  String _tituloColuna(String coluna, int indice) {
+    var nome = coluna.trim();
+    if (RegExp(r'[()]').hasMatch(nome)) {
+      return 'Resultado ${indice + 1}';
+    }
+    if (nome.contains('.')) nome = nome.split('.').last;
+    nome = nome.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    nome = nome
+        .replaceAll(RegExp(r'\s+centavos$', caseSensitive: false), '')
+        .trim();
+    if (nome.isEmpty) return 'Coluna ${indice + 1}';
+    return '${nome[0].toUpperCase()}${nome.substring(1)}';
+  }
+
+  String _formatarDatasIsoNoResumo(String texto) => texto.replaceAllMapped(
+    RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b'),
+    (m) => '${m.group(3)}/${m.group(2)}/${m.group(1)}',
+  );
 
   Future<RespostaGastos> responderEscolha(
     EscolhaGastos escolha,
@@ -150,39 +323,6 @@ class AssistenteGastos {
     final cartoes = await _repo.listarCartoes();
     final pergunta = aplicarEscolhaGastos(escolha, opcao);
     return _executar(pergunta, categorias, cartoes, agora);
-  }
-
-  Future<List<String>> _categoriasParaPrompt(
-    List<Categoria> categorias,
-    DateTime hoje,
-  ) async {
-    final uso = await _consultas.usoPorCategoriaNosUltimosMeses(
-      hoje: hoje,
-      meses: 6,
-    );
-    final porId = {
-      for (final c in categorias)
-        if (c.id != null) c.id!: c,
-    };
-    int usoComFilhas(Categoria c) {
-      var total = uso[c.id] ?? 0;
-      if (c.paiId != null) return total;
-      for (final filha in categorias) {
-        if (filha.paiId == c.id) total += uso[filha.id] ?? 0;
-      }
-      return total;
-    }
-
-    final ordenadas = [...categorias]..sort((a, b) {
-      final porUso = usoComFilhas(b).compareTo(usoComFilhas(a));
-      if (porUso != 0) return porUso;
-      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
-    });
-    return [
-      for (final c in ordenadas.take(30))
-        '${rotuloCategoriaGastos(c, porId)} '
-            '(${c.tipo == TipoCategoria.despesa ? 'despesa' : 'receita'})',
-    ];
   }
 
   Future<RespostaGastos> _paraResposta(

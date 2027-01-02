@@ -3,7 +3,6 @@ import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/capacidade_dispositivo.dart';
 import 'package:contas_simples/data/motor_ia_local.dart';
-import 'package:contas_simples/data/perguntas_gastos.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
 import 'package:contas_simples/ui/util.dart';
@@ -39,9 +38,11 @@ class _DetectorFalso extends DetectorCapacidade {
 }
 
 class _MotorIaFalso implements MotorIaLocal {
-  _MotorIaFalso({this.resposta});
+  _MotorIaFalso({this.resposta, List<String?>? respostas})
+    : _fila = [...?respostas];
 
   String? resposta;
+  final List<String?> _fila;
   @override
   final ValueNotifier<EstadoModeloLocal> estado = ValueNotifier(
     EstadoModeloLocal.pronto,
@@ -57,6 +58,10 @@ class _MotorIaFalso implements MotorIaLocal {
   String? ultimoSistema;
   String? ultimoPrompt;
   int? ultimoMaxTokens;
+  final List<
+    ({String sistema, String prompt, int maxTokens, double? temperatura})
+  >
+  chamadas = [];
 
   @override
   void configurarModelo(InfoModeloLocal modelo) {}
@@ -80,11 +85,19 @@ class _MotorIaFalso implements MotorIaLocal {
     required String sistema,
     required String prompt,
     int maxTokens = 220,
+    double? temperatura,
   }) async {
     chamadasGerar++;
     ultimoSistema = sistema;
     ultimoPrompt = prompt;
     ultimoMaxTokens = maxTokens;
+    chamadas.add((
+      sistema: sistema,
+      prompt: prompt,
+      maxTokens: maxTokens,
+      temperatura: temperatura,
+    ));
+    if (_fila.isNotEmpty) return _fila.removeAt(0);
     return resposta;
   }
 
@@ -100,6 +113,7 @@ Future<({
 })>
 _preparar({
   String? respostaIa,
+  List<String?>? respostasIa,
   bool ligarIa = true,
   CapacidadeDispositivo capacidade = _cap6Gb,
 }) async {
@@ -115,7 +129,7 @@ _preparar({
     ),
   );
   final repo = Repositorio(db);
-  final motor = _MotorIaFalso(resposta: respostaIa);
+  final motor = _MotorIaFalso(resposta: respostaIa, respostas: respostasIa);
   final assistente = AssistenteLocal(
     repo,
     detector: _DetectorFalso(capacidade),
@@ -190,70 +204,115 @@ void main() {
     await initializeDateFormatting('pt_BR');
   });
 
-  test('IA so e chamada quando o deterministico nao reconhece', () async {
+  test(
+    'deterministico nao chama motor; fora do parser a IA gera SQL, consulta e resume',
+    () async {
+      final amb = await _preparar(
+        respostasIa: [
+          '```sql\n'
+              'SELECT l.descricao AS descricao, l.valor AS valor '
+              'FROM lancamentos l '
+              "WHERE l.tipo = 1 AND l.descricao LIKE '%Uber%' "
+              'ORDER BY l.data;\n'
+              '```\n'
+              'Essa consulta lista os gastos com Uber.',
+          'Você gastou R\$ 150,00 com Uber em novembro e R\$ 50,00 em janeiro.',
+        ],
+      );
+      addTearDown(amb.db.close);
+      await _semearDados(amb.repo);
+      final hoje = DateTime(2027, 1, 15);
+
+      // Determinístico: não chama o motor.
+      final conhecida = await amb.servico.responder(
+        'Quanto gastei com Carro nos últimos 6 meses?',
+        hoje: hoje,
+      );
+      expect(conhecida.usouIaLocal, isFalse);
+      expect(conhecida.texto, contains(formatarMoeda(20000)));
+      expect(amb.motor.chamadasGerar, 0);
+
+      // Fora do parser: IA gera SQL somente leitura, app executa e resume.
+      final viaIa = await amb.servico.responder(
+        _fraseForaDoParser,
+        hoje: hoje,
+      );
+      expect(viaIa.usouIaLocal, isTrue);
+      expect(viaIa.titulo, 'Resposta');
+      expect(viaIa.texto, contains('R\$ 150,00'));
+      final tabelas = viaIa.blocos.whereType<TabelaRespostaGastos>().toList();
+      expect(tabelas, hasLength(1));
+      expect(tabelas.single.colunas, ['Descricao', 'Valor']);
+      expect(tabelas.single.linhas.first[1], formatarMoeda(15000));
+      expect(tabelas.single.direita, contains(1));
+
+      expect(amb.motor.chamadasGerar, 2);
+      final chamadaSql = amb.motor.chamadas[0];
+      expect(chamadaSql.maxTokens, 340);
+      expect(chamadaSql.temperatura, 0.1);
+      expect(chamadaSql.sistema, contains('SQLite'));
+      expect(chamadaSql.sistema, contains('lancamentos'));
+      expect(chamadaSql.sistema, contains('COALESCE(l.fatura, l.data)'));
+      expect(chamadaSql.sistema, contains('Hoje é 2027-01-15'));
+      expect(chamadaSql.prompt, contains(_fraseForaDoParser));
+
+      final chamadaResumo = amb.motor.chamadas[1];
+      expect(chamadaResumo.maxTokens, 160);
+      expect(chamadaResumo.temperatura, 0.2);
+      expect(chamadaResumo.prompt, contains('Pergunta: "$_fraseForaDoParser"'));
+      expect(chamadaResumo.prompt, contains('Uber nov'));
+      expect(chamadaResumo.prompt, contains('15000'));
+      expect(chamadaResumo.prompt, contains(formatarMoeda(15000)));
+    },
+  );
+
+  test(
+    'categoria desconhecida ou qualificador extra vai para o SQL quando a IA esta pronta',
+    () async {
+      final amb = await _preparar(
+        respostasIa: [
+          'SELECT SUM(l.valor) AS total_centavos FROM lancamentos l '
+              "WHERE l.tipo = 1 AND l.descricao LIKE '%Uber%'",
+          'Você gastou R\$ 200,00 com Uber.',
+          'SELECT SUM(l.valor) AS total_centavos FROM lancamentos l '
+              'WHERE l.tipo = 1 AND l.cartao_id IS NOT NULL',
+          'Esses são os gastos no cartão que você pediu.',
+        ],
+      );
+      addTearDown(amb.db.close);
+      await _semearDados(amb.repo);
+      final hoje = DateTime(2027, 1, 15);
+
+      // Cue de gasto + "uber" (não é categoria) antes pedia categoria;
+      // com IA pronta, consulta direto.
+      final r1 = await amb.servico.responder(
+        'quanto gastei com uber em janeiro de 2027?',
+        hoje: hoje,
+      );
+      expect(r1.usouIaLocal, isTrue);
+      expect(r1.texto, contains('Uber'));
+      expect(r1.texto, contains('200,00'));
+      expect(amb.motor.chamadasGerar, 2);
+
+      // Categoria reconhecida, mas com filtro que o parser não entende
+      // (cartão e ano) também vai para o SQL.
+      final r2 = await amb.servico.responder(
+        'quanto gastei com carro no cartão nubank em janeiro de 2027?',
+        hoje: hoje,
+      );
+      expect(r2.usouIaLocal, isTrue);
+      expect(r2.texto, contains('cartão'));
+      expect(amb.motor.chamadasGerar, 4);
+    },
+  );
+
+  test('consulta SQL invalida tenta corrigir uma vez', () async {
     final amb = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":6}',
-    );
-    addTearDown(amb.db.close);
-    await _semearDados(amb.repo);
-    final hoje = DateTime(2027, 1, 15);
-
-    // Determinístico: não chama o motor.
-    final conhecida = await amb.servico.responder(
-      'Quanto gastei com Carro nos últimos 6 meses?',
-      hoje: hoje,
-    );
-    expect(conhecida.usouIaLocal, isFalse);
-    expect(conhecida.texto, contains(formatarMoeda(20000)));
-    expect(amb.motor.chamadasGerar, 0);
-
-    // Fora do parser: usa a IA só para extrair a intenção.
-    final viaIa = await amb.servico.responder(
-      _fraseForaDoParser,
-      hoje: hoje,
-    );
-    expect(viaIa.usouIaLocal, isTrue);
-    expect(viaIa.titulo, 'Gastos com Carro');
-    expect(viaIa.texto, contains(formatarMoeda(20000)));
-    expect(amb.motor.chamadasGerar, 1);
-    expect(amb.motor.ultimoMaxTokens, 200);
-    expect(amb.motor.ultimoSistema, contains('gasto_categoria_periodo'));
-    expect(amb.motor.ultimoSistema, contains('valorAlvo'));
-    expect(amb.motor.ultimoPrompt, contains('Data de hoje: 2027-01-15'));
-    expect(amb.motor.ultimoPrompt, contains('mês atual: 2027-01'));
-    expect(amb.motor.ultimoPrompt, contains('Carro (despesa)'));
-    expect(amb.motor.ultimoPrompt, contains('Cartões: Nubank'));
-  });
-
-  test('IA com categoria desconhecida pede escolha e usa numeros do banco', () async {
-    final amb = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Categoria Fantasma","meses":6}',
-    );
-    addTearDown(amb.db.close);
-    await _semearDados(amb.repo);
-    final hoje = DateTime(2027, 1, 15);
-
-    final r = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-    expect(r.tipo, TipoRespostaGastos.escolha);
-    expect(r.usouIaLocal, isTrue);
-    expect(r.escolha!.campo, CampoEscolha.categoria);
-    expect(r.opcoes.any((o) => o.rotulo == 'Carro'), isTrue);
-
-    final escolhida = await amb.servico.responderEscolha(
-      r.escolha!,
-      r.opcoes.firstWhere((o) => o.rotulo == 'Carro'),
-      hoje: hoje,
-    );
-    expect(escolhida.texto, contains(formatarMoeda(20000)));
-    expect(amb.motor.chamadasGerar, 1);
-  });
-
-  test('IA com cartao desconhecido mostra opcoes sem inventar', () async {
-    final amb = await _preparar(
-      respostaIa:
-          '{"intencao":"simular_fatura","valorAlvo":100000,"cartao":"Cartao Fantasma"}',
+      respostasIa: [
+        'SELECT coluna_errada FROM lancamentos',
+        'SELECT COUNT(*) AS quantidade FROM lancamentos',
+        'Há lançamentos registrados na sua base.',
+      ],
     );
     addTearDown(amb.db.close);
     await _semearDados(amb.repo);
@@ -262,19 +321,133 @@ void main() {
       _fraseForaDoParser,
       hoje: DateTime(2027, 1, 15),
     );
-    expect(r.tipo, TipoRespostaGastos.escolha);
     expect(r.usouIaLocal, isTrue);
-    expect(r.escolha!.campo, CampoEscolha.cartao);
-    expect(
-      r.opcoes.map((o) => o.rotulo),
-      ['Nubank', 'Todos os cartões'],
+    expect(r.texto, contains('lançamentos registrados'));
+    expect(amb.motor.chamadasGerar, 3);
+    expect(amb.motor.chamadas[1].prompt, contains('Sua consulta anterior falhou'));
+    expect(amb.motor.chamadas[1].prompt, contains('coluna_errada'));
+  });
+
+  test('pergunta de financiamento responde com dados das parcelas', () async {
+    final amb = await _preparar(
+      respostasIa: [
+        'SELECT l.descricao AS descricao, '
+            'MAX(COALESCE(l.fatura, l.data)) AS ultima_parcela, '
+            'MAX(l.parcelas) AS total_parcelas '
+            'FROM lancamentos l WHERE l.tipo = 1 AND l.parcelas > 1 '
+            "AND l.descricao LIKE '%hb20%' GROUP BY l.descricao",
+        'O financiamento do HB20x termina em 2029-03-30.',
+      ],
     );
+    addTearDown(amb.db.close);
+    final conta = (await amb.repo.listarContas()).single;
+    await amb.repo.salvarLancamento(
+      Lancamento(
+        descricao: 'HB20x',
+        valor: 170000,
+        data: DateTime(2026, 4, 30),
+        contaId: conta.id,
+        parcelas: 36,
+      ),
+    );
+    final hoje = DateTime(2027, 1, 15);
+
+    final r = await amb.servico.responder(
+      'em que ano acabo o financiamento do HB20?',
+      hoje: hoje,
+    );
+    expect(r.usouIaLocal, isTrue);
+    expect(r.titulo, 'Resposta');
+    expect(r.texto, contains('30/03/2029'));
+    final tabela = r.blocos.whereType<TabelaRespostaGastos>().single;
+    expect(tabela.linhas.first, contains('30/03/2029'));
+    expect(tabela.linhas.first, contains('36'));
+  });
+
+  test('resumo com numero inventado cai na tabela deterministica', () async {
+    final amb = await _preparar(
+      respostasIa: [
+        'SELECT SUM(l.valor) AS total_centavos FROM lancamentos l WHERE l.tipo = 1',
+        'Você gastou R\$ 999,00 no total.',
+      ],
+    );
+    addTearDown(amb.db.close);
+    await _semearDados(amb.repo);
+    final hoje = DateTime(2027, 1, 15);
+
+    final r = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
+    expect(r.usouIaLocal, isTrue);
+    expect(r.texto, 'Encontrei estes dados para a sua pergunta.');
+    expect(
+      r.blocos.whereType<TextoRespostaGastos>().first.texto,
+      contains('Encontrei estes dados'),
+    );
+    final tabela = r.blocos.whereType<TabelaRespostaGastos>().single;
+    expect(tabela.colunas, ['Total']);
+    expect(tabela.linhas.single.single, startsWith('R\$'));
+    expect(amb.motor.chamadasGerar, 2);
+  });
+
+  test('consulta sem linhas responde sem chamar o resumo', () async {
+    final amb = await _preparar(
+      respostasIa: ['SELECT descricao FROM lancamentos WHERE 1 = 0'],
+    );
+    addTearDown(amb.db.close);
+    await _semearDados(amb.repo);
+
+    final r = await amb.servico.responder(
+      _fraseForaDoParser,
+      hoje: DateTime(2027, 1, 15),
+    );
+    expect(r.usouIaLocal, isTrue);
+    expect(r.titulo, 'Resposta');
+    expect(r.texto, 'Não encontrei dados para responder a essa pergunta.');
+    expect(amb.motor.chamadasGerar, 1);
+  });
+
+  test('SQL ausente, invalido ou proibido cai na ajuda e nao altera o banco', () async {
+    final amb = await _preparar();
+    addTearDown(amb.db.close);
+    await _semearDados(amb.repo);
+    final antes =
+        (await amb.db.rawQuery(
+              'SELECT COUNT(*) AS n FROM lancamentos',
+            )).first['n']
+            as int;
+    final respostas = <String?>[
+      null,
+      'não sei responder',
+      'NAO_SE_APLICA',
+      'DELETE FROM lancamentos',
+      'SELECT * FROM usuario',
+      'SELECT * FROM preferencias',
+      'SELECT * FROM sqlite_master',
+      'SELECT * FROM lancamentos WHERE coluna_inexistente = 1',
+    ];
+    for (final resposta in respostas) {
+      amb.motor.resposta = resposta;
+      final r = await amb.servico.responder(
+        _fraseForaDoParser,
+        hoje: DateTime(2027, 1, 15),
+      );
+      expect(
+        r.tipo,
+        TipoRespostaGastos.ajuda,
+        reason: 'resposta: $resposta',
+      );
+      expect(r.usouIaLocal, isFalse, reason: 'resposta: $resposta');
+    }
+    final depois =
+        (await amb.db.rawQuery(
+              'SELECT COUNT(*) AS n FROM lancamentos',
+            )).first['n']
+            as int;
+    expect(depois, antes);
   });
 
   test('sem IA ligada ou em aparelho de 4 GB nunca chama o motor', () async {
     final desligada = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":6}',
+      respostasIa: ['SELECT 1 AS x', 'resposta'],
       ligarIa: false,
     );
     addTearDown(desligada.db.close);
@@ -287,8 +460,7 @@ void main() {
     expect(desligada.motor.chamadasGerar, 0);
 
     final cap4 = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":6}',
+      respostasIa: ['SELECT 1 AS x', 'resposta'],
       capacidade: _cap4Gb,
     );
     addTearDown(cap4.db.close);
@@ -299,185 +471,5 @@ void main() {
     );
     expect(r2.tipo, TipoRespostaGastos.ajuda);
     expect(cap4.motor.chamadasGerar, 0);
-  });
-
-  test('JSON invalido, desconhecido ou fora dos limites cai na ajuda', () async {
-    final amb = await _preparar();
-    addTearDown(amb.db.close);
-    await _semearDados(amb.repo);
-    final hoje = DateTime(2027, 1, 15);
-    final invalidos = <String?>[
-      null,
-      'não sei responder',
-      '{"intencao":"inventada"}',
-      '{"intencao":"nao_reconhecida"}',
-      '{"intencao":42}',
-      '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":99}',
-      '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":0}',
-      '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":"6"}',
-      '{"intencao":"gasto_categoria_periodo","categoria":"Carro","mes":"2026-13"}',
-      '{"intencao":"gasto_categoria_periodo","categoria":123,"meses":6}',
-      '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":6,"mes":"2026-12"}',
-      '{"intencao":"simular_fatura","valorAlvo":0}',
-      '{"intencao":"simular_fatura","valorAlvo":"100000"}',
-      '{"intencao":"simular_fatura","valorAlvo":100000,"cartao":123}',
-      '{"intencao":"comparar_meses","mesA":"2026-12"}',
-      '{"intencao":"comparar_meses","mesA":"2026-12","mesB":"dez/2026"}',
-      '{"intencao":"resumo_mes","mes":"dezembro"}',
-    ];
-    for (final resposta in invalidos) {
-      amb.motor.resposta = resposta;
-      final r = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-      expect(
-        r.tipo,
-        TipoRespostaGastos.ajuda,
-        reason: 'resposta: $resposta',
-      );
-      expect(r.usouIaLocal, isFalse, reason: 'resposta: $resposta');
-    }
-    expect(amb.motor.chamadasGerar, invalidos.length);
-  });
-
-  test('JSON valido funciona para as demais intencoes', () async {
-    final amb = await _preparar();
-    addTearDown(amb.db.close);
-    await _semearDados(amb.repo);
-    final hoje = DateTime(2027, 1, 15);
-
-    amb.motor.resposta = '{"intencao":"maior_parcela"}';
-    final parcela = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-    expect(parcela.usouIaLocal, isTrue);
-    expect(parcela.titulo, 'Maior parcela de janeiro de 2027');
-    expect(parcela.texto, contains('Notebook (1/3)'));
-
-    amb.motor.resposta =
-        '{"intencao":"simular_fatura","valorAlvo":100000,"cartao":"Todos os cartões"}';
-    final sim = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-    expect(sim.usouIaLocal, isTrue);
-    expect(sim.titulo, 'Simulação de fatura');
-
-    amb.motor.resposta =
-        '{"intencao":"comparar_meses","mesA":"2026-12","mesB":"2026-11"}';
-    final comp = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-    expect(comp.usouIaLocal, isTrue);
-    expect(comp.titulo, 'Comparação: Novembro de 2026 x Dezembro de 2026');
-
-    amb.motor.resposta = '{"intencao":"resumo_mes","mes":"2026-12"}';
-    final resumo = await amb.servico.responder(_fraseForaDoParser, hoje: hoje);
-    expect(resumo.usouIaLocal, isTrue);
-    expect(resumo.titulo, 'Resumo de dezembro de 2026');
-  });
-
-  test('prompt lista ate 30 categorias por uso com caminho e tipo', () async {
-    final amb = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Carro","meses":6}',
-    );
-    addTearDown(amb.db.close);
-    final repo = amb.repo;
-    final carro = (await repo.listarTodasCategorias()).firstWhere(
-      (c) => c.nome == 'Carro',
-    );
-    for (var i = 1; i <= 35; i++) {
-      final nome = 'Categoria ${i.toString().padLeft(2, '0')}';
-      await repo.salvarCategoria(
-        Categoria(nome: nome, tipo: TipoCategoria.despesa),
-      );
-    }
-    final todas = await repo.listarTodasCategorias();
-    final usada = todas.firstWhere((c) => c.nome == 'Categoria 35');
-    final salario = todas.firstWhere((c) => c.nome == 'Salário');
-    await repo.salvarCategoria(
-      Categoria(
-        nome: 'Manutenção',
-        tipo: TipoCategoria.despesa,
-        paiId: carro.id,
-      ),
-    );
-    final manutencao = (await repo.listarTodasCategorias()).firstWhere(
-      (c) => c.nome == 'Manutenção',
-    );
-    await _add(
-      repo,
-      descricao: 'Compra usada',
-      valor: 30000,
-      data: DateTime(2027, 1, 10),
-      categoriaId: usada.id,
-    );
-    await _add(
-      repo,
-      descricao: 'Revisao',
-      valor: 20000,
-      data: DateTime(2027, 1, 11),
-      categoriaId: manutencao.id,
-    );
-    final conta = (await repo.listarContas()).single;
-    await repo.salvarLancamento(
-      Lancamento(
-        descricao: 'Salario',
-        valor: 1000,
-        data: DateTime(2027, 1, 5),
-        tipo: TipoLancamento.receita,
-        contaId: conta.id,
-        categoriaId: salario.id,
-      ),
-    );
-
-    await amb.servico.responder(_fraseForaDoParser, hoje: DateTime(2027, 1, 15));
-    final prompt = amb.motor.ultimoPrompt!;
-    final inicio = prompt.indexOf('Categorias (nome | tipo): ') +
-        'Categorias (nome | tipo): '.length;
-    final fim = prompt.indexOf('\nCartões:');
-    final linhas = prompt.substring(inicio, fim).split('; ');
-    expect(linhas, hasLength(30));
-    expect(linhas.first, 'Categoria 35 (despesa)');
-    expect(linhas[1], 'Carro (despesa)');
-    expect(linhas[2], 'Carro › Manutenção (despesa)');
-    expect(prompt, contains('Salário (receita)'));
-    expect(prompt, isNot(contains('Categoria 23 (despesa)')));
-  });
-
-  test('subcategoria devolvida pela IA volta para a principal citada', () async {
-    final amb = await _preparar(
-      respostaIa:
-          '{"intencao":"gasto_categoria_periodo","categoria":"Carro › Manutenção","meses":6}',
-    );
-    addTearDown(amb.db.close);
-    await _semearDados(amb.repo);
-    final repo = amb.repo;
-    final carro = (await repo.listarTodasCategorias()).firstWhere(
-      (c) => c.nome == 'Carro',
-    );
-    await repo.salvarCategoria(
-      Categoria(
-        nome: 'Manutenção',
-        tipo: TipoCategoria.despesa,
-        paiId: carro.id,
-      ),
-    );
-    final manutencao = (await repo.listarTodasCategorias()).firstWhere(
-      (c) => c.nome == 'Manutenção' && c.paiId == carro.id,
-    );
-    await _add(
-      repo,
-      descricao: 'Revisao',
-      valor: 7000,
-      data: DateTime(2027, 1, 10),
-      categoriaId: manutencao.id,
-    );
-
-    final pergunta = 'quanto eu desembolsei com carro nos ultimos seis meses';
-    final r = await amb.servico.responder(pergunta, hoje: DateTime(2027, 1, 15));
-    expect(r.usouIaLocal, isTrue);
-    expect(r.titulo, 'Gastos com Carro');
-    expect(r.texto, contains(formatarMoeda(27000)));
-
-    // Se a pergunta cita a subcategoria, mantém a subcategoria devolvida.
-    final rFilha = await amb.servico.responder(
-      'quanto eu desembolsei com manutenção nos ultimos seis meses',
-      hoje: DateTime(2027, 1, 15),
-    );
-    expect(rFilha.titulo, 'Gastos com Manutenção');
-    expect(rFilha.texto, contains(formatarMoeda(7000)));
   });
 }

@@ -358,6 +358,7 @@ class MotorIaNativo implements MotorIaLocal {
     required String sistema,
     required String prompt,
     int maxTokens = 220,
+    double? temperatura,
   }) async {
     if (!_suportado || _modelo == null) return null;
     if (estado.value != EstadoModeloLocal.pronto &&
@@ -365,10 +366,15 @@ class MotorIaNativo implements MotorIaLocal {
       return null;
     }
 
-    return _exclusivo(() => _gerar(sistema, prompt, maxTokens));
+    return _exclusivo(() => _gerar(sistema, prompt, maxTokens, temperatura));
   }
 
-  Future<String?> _gerar(String sistema, String prompt, int maxTokens) async {
+  Future<String?> _gerar(
+    String sistema,
+    String prompt,
+    int maxTokens,
+    double? temperatura,
+  ) async {
     final modelo = _modelo;
     if (modelo == null) return null;
     if (estado.value != EstadoModeloLocal.pronto &&
@@ -405,7 +411,7 @@ class MotorIaNativo implements MotorIaLocal {
         prompt,
         params: GenerationParams(
           maxTokens: maxTokens,
-          temp: modelo.temperatura,
+          temp: temperatura ?? modelo.temperatura,
           topP: modelo.topP,
           topK: modelo.topK,
         ),

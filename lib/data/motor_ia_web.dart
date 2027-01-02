@@ -38,6 +38,7 @@ class MotorIaNativo implements MotorIaLocal {
     required String sistema,
     required String prompt,
     int maxTokens = 220,
+    double? temperatura,
   }) async => null;
 
   @override

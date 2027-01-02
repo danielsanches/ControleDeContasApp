@@ -212,10 +212,13 @@ abstract class MotorIaLocal {
   Future<void> removerModelo();
 
   /// Executa inferência 100% offline. Retorna null se indisponível ou em erro.
+  /// [temperatura] sobrescreve a temperatura recomendada do modelo quando
+  /// informada (ex.: consultas SQL com temperatura baixa).
   Future<String?> gerarTexto({
     required String sistema,
     required String prompt,
     int maxTokens = 220,
+    double? temperatura,
   });
 
   /// Descarrega o modelo da RAM (chamado em ociosidade, background ou pressão de memória).

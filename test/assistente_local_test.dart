@@ -74,6 +74,7 @@ class _MotorIaFalso implements MotorIaLocal {
     required String sistema,
     required String prompt,
     int maxTokens = 220,
+    double? temperatura,
   }) async {
     chamadasGerar++;
     return resposta;

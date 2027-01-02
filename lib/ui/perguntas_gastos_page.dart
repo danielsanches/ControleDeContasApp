@@ -173,10 +173,10 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
               if (_carregando)
                 _CardCarregando(
                   texto: _usandoIa
-                      ? 'Interpretando com IA local…'
+                      ? 'Consultando seus gastos com IA local…'
                       : 'Buscando resposta…',
                   aviso: _usandoIa
-                      ? 'A primeira pergunta com IA local pode levar cerca de 20 a 30 segundos (carga fria).'
+                      ? 'A primeira pergunta com IA local pode levar até cerca de 1 minuto (carga do modelo); depois costuma ser mais rápida.'
                       : null,
                 )
               else if (_resposta != null)

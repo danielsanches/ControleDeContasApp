@@ -357,9 +357,9 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Interpretando com IA local…'), findsOneWidget);
+    expect(find.text('Consultando seus gastos com IA local…'), findsOneWidget);
     expect(
-      find.textContaining('20 a 30 segundos'),
+      find.textContaining('1 minuto'),
       findsOneWidget,
     );
     final botao = tester.widget<IconButton>(

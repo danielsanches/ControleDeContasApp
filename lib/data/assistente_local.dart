@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models.dart';
 import '../ui/util.dart';
 import 'capacidade_dispositivo.dart';
+import 'consulta_sql_gastos.dart';
 import 'leitor_comprovante.dart';
 import 'leitor_comprovante_plataforma.dart';
 import 'motor_ia_local.dart';
@@ -369,49 +370,120 @@ class AssistenteLocal {
     );
   }
 
-  /// Extrai a intenção de uma pergunta sobre gastos em JSON. O modelo só
-  /// classifica a pergunta; os números continuam vindo das consultas locais.
-  Future<String?> interpretarIntencaoGastos({
+  /// Gera uma consulta SQL SQLite somente leitura para responder à pergunta
+  /// usando as tabelas financeiras do app. Null se o modelo não responder ou
+  /// disser que a pergunta não se aplica.
+  Future<String?> gerarSqlGastos({
     required String pergunta,
     required DateTime hoje,
-    required List<String> categorias,
-    required List<String> cartoes,
+    String? correcao,
   }) {
     final data = formatarDataIso(hoje);
-    final mesAtual = '${hoje.year}-${hoje.month.toString().padLeft(2, '0')}';
     final sistema =
-        'Você classifica perguntas sobre gastos pessoais em português do Brasil. '
-        'Responda APENAS um objeto JSON válido, sem texto fora do JSON. '
-        'Use exatamente uma intenção:\n'
-        '- "gasto_categoria_periodo": quanto gastou com uma categoria em um período '
-        '(ex.: "nos últimos 6 meses" ou "nos últimos seis meses" → "meses":6; '
-        'um mês específico → "mes":"AAAA-MM"). Campos: "categoria" e "meses" ou "mes".\n'
-        '- "maior_parcela": maior parcela ativa no mês atual.\n'
-        '- "simular_fatura": meses para a fatura ficar dentro de um valor ("valorAlvo" '
-        'em centavos; ex.: R\$ 1.000 = 100000; "cartao" opcional).\n'
-        '- "comparar_meses": SOMENTE quando a pergunta pede para comparar dois meses '
-        '(ex.: "compare novembro e dezembro") → "mesA" e "mesB".\n'
-        '- "resumo_mes": como foi o mês → "mes" opcional.\n'
-        '- "nao_reconhecida": pergunta que não seja sobre gastos.\n'
-        'Chaves permitidas: "intencao" (string), "categoria" (nome exato da lista), '
-        '"meses" (inteiro de 1 a 24), "mes" ("AAAA-MM"), "mesA" ("AAAA-MM"), '
-        '"mesB" ("AAAA-MM"), "cartao" (nome exato da lista ou "Todos os cartões"), '
-        '"valorAlvo" (inteiro em centavos, maior que zero). '
-        'Resolva meses relativos usando a data de hoje. '
-        'Não use "mesA"/"mesB" para período de meses. '
-        'Se a pergunta citar uma categoria principal (ex.: "carro"), use o nome '
-        'principal exato ("Carro"), não uma subcategoria ("Carro › ..."). '
-        'Responda só com as chaves necessárias para a intenção escolhida.';
-    final prompt =
-        'Data de hoje: $data (mês atual: $mesAtual).\n'
-        'Categorias (nome | tipo): ${categorias.isEmpty ? 'nenhuma' : categorias.join('; ')}\n'
-        'Cartões: ${cartoes.isEmpty ? 'nenhum' : cartoes.join(', ')}\n'
-        'Pergunta: "$pergunta"\n'
-        'JSON:';
+        'Você escreve uma consulta SQL SQLite somente leitura para responder a '
+        'uma pergunta em português do Brasil sobre as finanças do usuário. '
+        'Responda APENAS com o SQL, sem texto e sem markdown. '
+        'Se a pergunta não puder ser respondida com as tabelas abaixo, responda '
+        'apenas: NAO_SE_APLICA\n\n'
+        'Tabelas:\n'
+        'lancamentos(id, descricao TEXT, valor INTEGER em centavos, '
+        'data TEXT AAAA-MM-DD, tipo INTEGER 1=despesa 2=receita, conta_id INTEGER, '
+        'cartao_id INTEGER, categoria_id INTEGER, observacao TEXT, '
+        'confirmado INTEGER 1=sim, despesa_fixa INTEGER 1=recorrente, '
+        'parcelas INTEGER total de parcelas, fatura TEXT AAAA-MM-DD ou NULL '
+        'vencimento da fatura no cartão, parcela INTEGER número da parcela, '
+        'serie INTEGER agrupa parcelas/fixos)\n'
+        'contas(id, nome, saldo_inicial em centavos, arquivada)\n'
+        'cartoes(id, nome, cor, arquivado, dia_fechamento, dia_vencimento)\n'
+        'categorias(id, nome, tipo 1=despesa 2=receita, icone, cor, pai_id, '
+        'arquivada, eh_padrao); pai_id aponta para a principal '
+        '(principal = COALESCE(pai_id, id))\n\n'
+        'Regras obrigatórias:\n'
+        '1. Use apenas SELECT ou WITH ... SELECT; nunca escreva INSERT, UPDATE, '
+        'DELETE, PRAGMA, ATTACH, CREATE ou DROP; não consulte usuario, '
+        'preferencias nem sqlite_master.\n'
+        '2. Data efetiva de todo lançamento: SEMPRE COALESCE(l.fatura, l.data). '
+        'NUNCA use l.fatura sozinha.\n'
+        '3. Para filtrar por mês: '
+        'substr(COALESCE(l.fatura, l.data), 1, 7) = \'AAAA-MM\'.\n'
+        '4. Para um nome citado pelo usuário (ex.: HB20, mercado, uber, Nubank), '
+        'use l.descricao LIKE \'%termo%\' (ou c.nome LIKE / ca.nome LIKE). '
+        'Nunca aplique LIKE em serie, valor ou ids.\n'
+        '5. Financiamento/parcelamento: l.tipo = 1 AND l.parcelas > 1 AND '
+        'l.parcela IS NOT NULL AND l.descricao LIKE \'%termo%\'. '
+        'Data final = MAX(COALESCE(l.fatura, l.data)) AS ultima_parcela.\n'
+        '6. Valor em centavos: some SUM(l.valor) e dê alias total_centavos; '
+        'contagens use COUNT(*) AS quantidade. Sempre use AS com nome em português.\n'
+        '7. Hoje é $data. Resolva datas relativas com literais \'AAAA-MM-DD\'; '
+        'não use date(\'now\').\n'
+        '8. Para listas, use ORDER BY e LIMIT 50.\n'
+        '9. Para incluir uma categoria principal e suas subcategorias: '
+        'LEFT JOIN categorias c ON c.id = l.categoria_id e '
+        '(c.id = X OR c.pai_id = X).\n\n'
+        'Exemplos:\n'
+        'Pergunta: "quando termina o financiamento do notebook?"\n'
+        'SQL: SELECT MAX(COALESCE(l.fatura, l.data)) AS ultima_parcela, '
+        'MAX(l.parcelas) AS total_parcelas FROM lancamentos l '
+        'WHERE l.tipo = 1 AND l.parcelas > 1 AND l.parcela IS NOT NULL '
+        'AND l.descricao LIKE \'%notebook%\';\n\n'
+        'Pergunta: "quanto gastei com mercado em dezembro de 2026?"\n'
+        'SQL: SELECT SUM(l.valor) AS total_centavos FROM lancamentos l '
+        'LEFT JOIN categorias c ON c.id = l.categoria_id '
+        'WHERE l.tipo = 1 AND (l.descricao LIKE \'%mercado%\' OR '
+        'c.nome LIKE \'%mercado%\') '
+        'AND substr(COALESCE(l.fatura, l.data), 1, 7) = \'2026-12\';\n\n'
+        'Pergunta: "qual meu maior gasto em dezembro de 2026?"\n'
+        'SQL: SELECT l.descricao AS descricao, l.valor AS valor_centavos '
+        'FROM lancamentos l WHERE l.tipo = 1 '
+        'AND substr(COALESCE(l.fatura, l.data), 1, 7) = \'2026-12\' '
+        'ORDER BY l.valor DESC LIMIT 1;';
+    final prompt = correcao == null
+        ? 'Pergunta: "$pergunta"\nSQL:'
+        : 'Pergunta: "$pergunta"\n'
+              'Sua consulta anterior falhou: $correcao\n'
+              'Responda apenas com o SQL corrigido.\nSQL:';
     return _motor.gerarTexto(
       sistema: sistema,
       prompt: prompt,
-      maxTokens: 200,
+      maxTokens: 340,
+      temperatura: 0.1,
+    );
+  }
+
+  /// Redige uma resposta curta em pt-BR usando só as linhas retornadas pela
+  /// consulta. Retorna null se o modelo falhar ou citar número fora dos dados.
+  Future<String?> responderComResultadoGastos({
+    required String pergunta,
+    required DateTime hoje,
+    required ResultadoConsultaGastos resultado,
+  }) async {
+    final linhas = <String>[
+      for (var i = 0; i < resultado.linhas.length; i++)
+        '- ${descreverLinhaGastos(resultado.colunas, resultado.linhas[i])}',
+    ];
+    final sistema =
+        'Você responde em português do Brasil, de forma curta e clara, sobre as '
+        'finanças do usuário, falando com ele como "você" (nunca use "eu"). Use '
+        'SOMENTE os dados fornecidos abaixo; não invente números, nomes nem '
+        'datas. Valores monetários já aparecem em reais entre parênteses (o '
+        'número antes é em centavos). Copie os valores em reais exatamente como '
+        'aparecem nos parênteses e escreva datas como dd/mm/aaaa. Responda em no '
+        'máximo 2 frases, apenas o que foi perguntado, sem ressalvas '
+        'desnecessárias, com texto e sem markdown. Se os dados não responderem '
+        'à pergunta, diga isso.';
+    final prompt =
+        'Hoje: ${formatarDataIso(hoje)}\n'
+        'Pergunta: "$pergunta"\n'
+        'Dados (${resultado.totalLinhas} '
+        '${resultado.totalLinhas == 1 ? 'linha' : 'linhas'}'
+        '${resultado.truncado ? ', mostrando ${resultado.linhas.length}' : ''}):\n'
+        '${linhas.join('\n')}\n'
+        'Resposta:';
+    return _gerarTextoVerificado(
+      sistema: sistema,
+      prompt: prompt,
+      maxTokens: 160,
+      temperatura: 0.2,
     );
   }
 
@@ -1188,11 +1260,13 @@ class AssistenteLocal {
     required String sistema,
     required String prompt,
     required int maxTokens,
+    double? temperatura,
   }) async {
     final resposta = await _motor.gerarTexto(
       sistema: sistema,
       prompt: prompt,
       maxTokens: maxTokens,
+      temperatura: temperatura,
     );
     if (resposta == null || resposta.length < 20) return null;
     return numerosSaoDoContexto(resposta, '$sistema\n$prompt')
