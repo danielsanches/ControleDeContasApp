@@ -1,4 +1,5 @@
 import 'package:contas_simples/data/assistente_gastos.dart';
+import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/perguntas_gastos.dart';
 import 'package:contas_simples/data/repositorio.dart';
@@ -60,7 +61,7 @@ Future<(Database, Repositorio, AssistenteGastos)> _abrirServico() async {
     ),
   );
   final repo = Repositorio(db);
-  return (db, repo, AssistenteGastos(repo));
+  return (db, repo, AssistenteGastos(repo, AssistenteLocal(repo)));
 }
 
 Future<void> _add(

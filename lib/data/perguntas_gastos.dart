@@ -635,6 +635,255 @@ PerguntaGastos aplicarEscolhaGastos(
   );
 }
 
+String _chaveNome(String valor) => normalizarTextoGastos(valor)
+    .replaceAll(RegExp(r'[›>/]+'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+DateTime? _mesJson(Object? valor) {
+  if (valor is! String) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(valor.trim());
+  if (m == null) return null;
+  final ano = int.tryParse(m.group(1)!);
+  final mes = int.tryParse(m.group(2)!);
+  if (ano == null || mes == null || mes < 1 || mes > 12) return null;
+  if (ano < 1900 || ano > 2100) return null;
+  return DateTime(ano, mes, 1);
+}
+
+InterpretacaoPergunta _jsonGastoCategoria(
+  Map<String, dynamic> json,
+  List<Categoria> categorias,
+  DateTime hoje,
+) {
+  final temMeses = json['meses'] != null;
+  final temMes = json['mes'] != null;
+  if (temMeses && temMes) return const InterpretacaoNaoReconhecida();
+  int? meses;
+  DateTime? mes;
+  if (temMeses) {
+    final v = json['meses'];
+    if (v is! int || v < 1 || v > 24) {
+      return const InterpretacaoNaoReconhecida();
+    }
+    meses = v;
+  } else if (temMes) {
+    mes = _mesJson(json['mes']);
+    if (mes == null) return const InterpretacaoNaoReconhecida();
+  } else {
+    mes = DateTime(hoje.year, hoje.month, 1);
+  }
+
+  PerguntaGastos pendente({int? categoriaId, bool semCategoria = false}) =>
+      PerguntaGastos(
+        intencao: IntencaoGastos.gastoCategoriaPeriodo,
+        categoriaId: categoriaId,
+        semCategoria: semCategoria,
+        meses: meses,
+        mes: mes,
+      );
+
+  final bruto = json['categoria'];
+  if (bruto == null) {
+    return InterpretacaoPrecisaEscolher(
+      escolha: EscolhaGastos(
+        campo: CampoEscolha.categoria,
+        pendente: pendente(),
+        mensagem:
+            'Sobre qual categoria você quer consultar? Escolha uma das opções:',
+      ),
+      opcoes: const [],
+    );
+  }
+  if (bruto is! String) return const InterpretacaoNaoReconhecida();
+  final valor = bruto.trim();
+  final chave = _chaveNome(valor);
+  if (chave == 'sem categoria' || chave == 'sem categorias') {
+    return InterpretacaoReconhecida(pendente(semCategoria: true));
+  }
+
+  final porId = {
+    for (final c in categorias)
+      if (c.id != null) c.id!: c,
+  };
+  List<Categoria> casar(List<Categoria> cats) {
+    final exatas = cats
+        .where((c) {
+          if (c.id == null) return false;
+          if (_chaveNome(c.nome) == chave) return true;
+          return _chaveNome(rotuloCategoriaGastos(c, porId)) == chave;
+        })
+        .toList();
+    if (exatas.isNotEmpty) return exatas;
+    return _categoriasMencionadas(normalizarTextoGastos(valor), cats);
+  }
+
+  final catsDespesa = categorias
+      .where((c) => c.tipo == TipoCategoria.despesa)
+      .toList();
+  final casadas = casar(catsDespesa);
+  if (casadas.length == 1) {
+    return InterpretacaoReconhecida(pendente(categoriaId: casadas.single.id));
+  }
+  if (casadas.length > 1) {
+    return InterpretacaoPrecisaEscolher(
+      escolha: EscolhaGastos(
+        campo: CampoEscolha.categoria,
+        pendente: pendente(),
+        mensagem:
+            'Há mais de uma categoria com esse nome. Escolha qual você quer consultar:',
+      ),
+      opcoes: [
+        for (final c in casadas)
+          OpcaoEscolha(id: c.id, rotulo: rotuloCategoriaGastos(c, porId)),
+      ]..sort((a, b) => a.rotulo.toLowerCase().compareTo(b.rotulo.toLowerCase())),
+    );
+  }
+
+  final catsReceita = categorias
+      .where((c) => c.tipo == TipoCategoria.receita)
+      .toList();
+  final receita = casar(catsReceita);
+  if (receita.isNotEmpty) {
+    return InterpretacaoPrecisaEscolher(
+      escolha: EscolhaGastos(
+        campo: CampoEscolha.categoria,
+        pendente: pendente(),
+        mensagem:
+            '"${receita.first.nome}" é uma categoria de receita; para gastos, escolha uma categoria de despesa:',
+      ),
+      opcoes: const [],
+    );
+  }
+
+  return InterpretacaoPrecisaEscolher(
+    escolha: EscolhaGastos(
+      campo: CampoEscolha.categoria,
+      pendente: pendente(),
+      mensagem:
+          'Não encontrei a categoria "$valor". Escolha uma categoria de despesa:',
+    ),
+    opcoes: const [],
+  );
+}
+
+InterpretacaoPergunta _jsonSimularFatura(
+  Map<String, dynamic> json,
+  List<Cartao> cartoes,
+) {
+  final valor = json['valorAlvo'];
+  if (valor is! int || valor <= 0) {
+    return const InterpretacaoNaoReconhecida();
+  }
+  final pendente = PerguntaGastos(
+    intencao: IntencaoGastos.simularFatura,
+    valorAlvoCentavos: valor,
+  );
+  final bruto = json['cartao'];
+  if (bruto == null) {
+    return InterpretacaoReconhecida(pendente);
+  }
+  if (bruto is! String) {
+    return const InterpretacaoNaoReconhecida();
+  }
+  final chave = _chaveNome(bruto);
+  if (chave.isEmpty ||
+      chave == 'todos' ||
+      chave == 'todos os cartoes' ||
+      chave == 'todos cartoes') {
+    return InterpretacaoReconhecida(pendente);
+  }
+  final casados = _cartoesMencionados(normalizarTextoGastos(bruto), cartoes);
+  if (casados.length == 1) {
+    return InterpretacaoReconhecida(
+      PerguntaGastos(
+        intencao: IntencaoGastos.simularFatura,
+        valorAlvoCentavos: valor,
+        cartaoId: casados.single.id,
+      ),
+    );
+  }
+  if (casados.length > 1) {
+    final ids = {for (final c in casados) c.id};
+    return InterpretacaoPrecisaEscolher(
+      escolha: EscolhaGastos(
+        campo: CampoEscolha.cartao,
+        pendente: pendente,
+        mensagem:
+            'Mais de um cartão foi citado. Escolha qual você quer considerar:',
+      ),
+      opcoes: [
+        ..._opcoesCartao(cartoes).where(
+          (o) => o.id != null && ids.contains(o.id),
+        ),
+        const OpcaoEscolha(id: null, rotulo: 'Todos os cartões'),
+      ],
+    );
+  }
+  return InterpretacaoPrecisaEscolher(
+    escolha: EscolhaGastos(
+      campo: CampoEscolha.cartao,
+      pendente: pendente,
+      mensagem:
+          'Não encontrei o cartão "${bruto.trim()}". Escolha qual você quer considerar:',
+    ),
+    opcoes: _opcoesCartao(cartoes),
+  );
+}
+
+/// Valida o JSON de intenção devolvido pelo modelo local contra o catálogo e
+/// as listas reais de categorias/cartões. Inválido vira não reconhecido.
+InterpretacaoPergunta interpretarJsonGastos(
+  Map<String, dynamic>? json, {
+  required List<Categoria> categorias,
+  required List<Cartao> cartoes,
+  required DateTime hoje,
+}) {
+  if (json == null) return const InterpretacaoNaoReconhecida();
+  final brutoIntencao = json['intencao'];
+  if (brutoIntencao is! String) return const InterpretacaoNaoReconhecida();
+  final intencao = IntencaoGastos.porCodigo(
+    brutoIntencao.trim().toLowerCase(),
+  );
+  if (intencao == null) return const InterpretacaoNaoReconhecida();
+  switch (intencao) {
+    case IntencaoGastos.maiorParcela:
+      return const InterpretacaoReconhecida(
+        PerguntaGastos(intencao: IntencaoGastos.maiorParcela),
+      );
+    case IntencaoGastos.simularFatura:
+      return _jsonSimularFatura(json, cartoes);
+    case IntencaoGastos.compararMeses:
+      final a = _mesJson(json['mesA']);
+      final b = _mesJson(json['mesB']);
+      if (a == null || b == null) return const InterpretacaoNaoReconhecida();
+      final mesA = a.isAfter(b) ? b : a;
+      final mesB = a.isAfter(b) ? a : b;
+      return InterpretacaoReconhecida(
+        PerguntaGastos(
+          intencao: IntencaoGastos.compararMeses,
+          mesA: mesA,
+          mesB: mesB,
+        ),
+      );
+    case IntencaoGastos.resumoMes:
+      final brutoMes = json['mes'];
+      DateTime mes;
+      if (brutoMes == null) {
+        mes = DateTime(hoje.year, hoje.month, 1);
+      } else {
+        final lido = _mesJson(brutoMes);
+        if (lido == null) return const InterpretacaoNaoReconhecida();
+        mes = lido;
+      }
+      return InterpretacaoReconhecida(
+        PerguntaGastos(intencao: IntencaoGastos.resumoMes, mes: mes),
+      );
+    case IntencaoGastos.gastoCategoriaPeriodo:
+      return _jsonGastoCategoria(json, categorias, hoje);
+  }
+}
+
 /// Utilitário interno exposto para testes de período (meses → intervalo).
 (DateTime, DateTime) periodoMesesAte(DateTime hoje, int meses) {
   final fimIndice = _indiceMesGastos(DateTime(hoje.year, hoje.month, 1));

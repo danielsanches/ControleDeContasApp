@@ -176,6 +176,20 @@ String resumoMensalDeterministico(
   return linhas.join('\n\n');
 }
 
+/// Extrai o primeiro objeto JSON delimitado por chaves de uma resposta de
+/// modelo (ignora texto ao redor). Null se não houver JSON válido.
+Map<String, dynamic>? extrairJsonResposta(String texto) {
+  final ini = texto.indexOf('{');
+  final fim = texto.lastIndexOf('}');
+  if (ini < 0 || fim <= ini) return null;
+  try {
+    final decoded = jsonDecode(texto.substring(ini, fim + 1));
+    return decoded is Map<String, dynamic> ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Motor inteligente local (Camada 1): 100% offline, determinístico e leve.
 /// Também coordena o modelo SLM local opcional (Camada 2) respeitando a RAM.
 class AssistenteLocal {
@@ -327,7 +341,7 @@ class AssistenteLocal {
     );
     if (resposta == null) return base;
 
-    final jsonMapa = _extrairJson(resposta);
+    final jsonMapa = extrairJsonResposta(resposta);
     if (jsonMapa == null) return base;
 
     final descIa = _textoJson(jsonMapa, 'descricao');
@@ -352,6 +366,40 @@ class AssistenteLocal {
       origemChave: base.origemChave,
       parcelas: base.parcelas,
       fixa: base.fixa,
+    );
+  }
+
+  /// Extrai a intenção de uma pergunta sobre gastos em JSON. O modelo só
+  /// classifica a pergunta; os números continuam vindo das consultas locais.
+  Future<String?> interpretarIntencaoGastos({
+    required String pergunta,
+    required DateTime hoje,
+    required List<String> categorias,
+    required List<String> cartoes,
+  }) {
+    final data = formatarDataIso(hoje);
+    final mesAtual = '${hoje.year}-${hoje.month.toString().padLeft(2, '0')}';
+    final sistema =
+        'Você interpreta perguntas sobre gastos pessoais em português do Brasil. '
+        'Responda APENAS um objeto JSON válido, sem texto fora do JSON. '
+        'Intenções permitidas: "gasto_categoria_periodo", "maior_parcela", '
+        '"simular_fatura", "comparar_meses", "resumo_mes" ou "nao_reconhecida". '
+        'Chaves permitidas: "intencao" (string), "categoria" (nome exato da lista), '
+        '"meses" (inteiro de 1 a 24), "mes" ("AAAA-MM"), "mesA" ("AAAA-MM"), '
+        '"mesB" ("AAAA-MM"), "cartao" (nome exato da lista ou "Todos os cartões"), '
+        '"valorAlvo" (inteiro em centavos, maior que zero; ex.: R\$ 1.000 = 100000). '
+        'Resolva meses relativos usando a data de hoje. '
+        'Se a pergunta não for sobre os gastos, responda {"intencao":"nao_reconhecida"}.';
+    final prompt =
+        'Data de hoje: $data (mês atual: $mesAtual).\n'
+        'Categorias (nome | tipo): ${categorias.isEmpty ? 'nenhuma' : categorias.join('; ')}\n'
+        'Cartões: ${cartoes.isEmpty ? 'nenhum' : cartoes.join(', ')}\n'
+        'Pergunta: "$pergunta"\n'
+        'JSON:';
+    return _motor.gerarTexto(
+      sistema: sistema,
+      prompt: prompt,
+      maxTokens: 200,
     );
   }
 
@@ -468,7 +516,7 @@ class AssistenteLocal {
         maxTokens: 90,
       );
       if (resposta != null) {
-        final mapa = _extrairJson(resposta);
+        final mapa = extrairJsonResposta(resposta);
         if (mapa != null) {
           descricao ??= _textoJson(mapa, 'descricao');
           final cIa = _textoJson(mapa, 'categoria');
@@ -1161,18 +1209,6 @@ class AssistenteLocal {
     if (v is! String) return null;
     final t = v.trim();
     return t.isEmpty ? null : t;
-  }
-
-  static Map<String, dynamic>? _extrairJson(String texto) {
-    final ini = texto.indexOf('{');
-    final fim = texto.lastIndexOf('}');
-    if (ini < 0 || fim <= ini) return null;
-    try {
-      final decoded = jsonDecode(texto.substring(ini, fim + 1));
-      return decoded is Map<String, dynamic> ? decoded : null;
-    } catch (_) {
-      return null;
-    }
   }
 
   // ---------- Parser rápido em pt-BR ----------

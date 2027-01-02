@@ -16,7 +16,7 @@ class App {
     : seguranca = Seguranca(repo),
       automatico = BackupAutomatico(repo, backup, DestinoSaf()),
       assistente = AssistenteLocal(repo) {
-    perguntasGastos = AssistenteGastos(repo);
+    perguntasGastos = AssistenteGastos(repo, assistente);
   }
 
   final Repositorio repo;

@@ -20,6 +20,7 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
   late final AssistenteGastos _servico;
   final _controller = TextEditingController();
   bool _carregando = false;
+  bool _usandoIa = false;
   RespostaGastos? _resposta;
 
   @override
@@ -40,22 +41,29 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
     _controller.text = pergunta;
     setState(() {
       _carregando = true;
+      _usandoIa = false;
       _resposta = null;
     });
     try {
       final resposta = await _servico.responder(
         pergunta,
         hoje: widget.hoje,
+        aoUsarIa: () {
+          if (!mounted) return;
+          setState(() => _usandoIa = true);
+        },
       );
       if (!mounted) return;
       setState(() {
         _carregando = false;
+        _usandoIa = false;
         _resposta = resposta;
       });
     } on Exception {
       if (!mounted) return;
       setState(() {
         _carregando = false;
+        _usandoIa = false;
         _resposta = const RespostaGastos(
           titulo: 'Não foi possível responder',
           texto: 'Tente novamente em instantes.',
@@ -70,6 +78,7 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
     if (escolha == null || _carregando) return;
     setState(() {
       _carregando = true;
+      _usandoIa = false;
       _resposta = null;
     });
     try {
@@ -171,7 +180,14 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
               ),
               const SizedBox(height: 18),
               if (_carregando)
-                const _CardCarregando(texto: 'Buscando resposta…')
+                _CardCarregando(
+                  texto: _usandoIa
+                      ? 'Interpretando com IA local…'
+                      : 'Buscando resposta…',
+                  aviso: _usandoIa
+                      ? 'A primeira pergunta com IA local pode levar cerca de 20 a 30 segundos (carga fria).'
+                      : null,
+                )
               else if (_resposta != null)
                 _CardResposta(
                   resposta: _resposta!,
@@ -186,8 +202,9 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
 }
 
 class _CardCarregando extends StatelessWidget {
-  const _CardCarregando({required this.texto});
+  const _CardCarregando({required this.texto, this.aviso});
   final String texto;
+  final String? aviso;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +212,7 @@ class _CardCarregando extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(
               width: 20,
@@ -202,7 +220,25 @@ class _CardCarregando extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text(texto)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(texto),
+                  if (aviso != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      aviso!,
+                      style: TextStyle(
+                        color: context.corSuave,
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -239,6 +275,18 @@ class _CardResposta extends StatelessWidget {
               resposta.texto,
               style: const TextStyle(fontSize: 14, height: 1.4),
             ),
+            if (resposta.usouIaLocal) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Interpretação feita com IA local; os valores foram calculados '
+                'dos seus lançamentos.',
+                style: TextStyle(
+                  color: context.corSuave,
+                  fontSize: 11.5,
+                  height: 1.3,
+                ),
+              ),
+            ],
             if (resposta.opcoes.isNotEmpty) ...[
               const SizedBox(height: 14),
               Wrap(

@@ -488,6 +488,26 @@ class ConsultasGastos {
     return _totaisDoMes(lancamentos, categorias).despesasPorPai;
   }
 
+  /// Uso (soma dos valores lançados, despesas e receitas) por categoria nos
+  /// últimos [meses] meses até [hoje], incluindo fixos projetados. Somente
+  /// leitura.
+  Future<Map<int, int>> usoPorCategoriaNosUltimosMeses({
+    required DateTime hoje,
+    int meses = 6,
+  }) async {
+    final fimIndice = indiceMes(inicioDoMes(hoje.year, hoje.month));
+    final de = dataNoMes(fimIndice - (meses - 1), 1);
+    final ate = dataNoMes(fimIndice + 1, 1);
+    final lancamentos = await _lancamentosNoPeriodo(de, ate);
+    final uso = <int, int>{};
+    for (final l in lancamentos) {
+      final id = l.categoriaId;
+      if (id == null) continue;
+      uso[id] = (uso[id] ?? 0) + l.valor;
+    }
+    return uso;
+  }
+
   (int, String) _categoriaPai(
     Lancamento l,
     Map<int, Categoria> categorias,

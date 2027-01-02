@@ -14,6 +14,7 @@ class RespostaGastos {
     this.tipo = TipoRespostaGastos.resposta,
     this.escolha,
     this.opcoes = const [],
+    this.usouIaLocal = false,
   });
 
   final String? titulo;
@@ -21,12 +22,28 @@ class RespostaGastos {
   final TipoRespostaGastos tipo;
   final EscolhaGastos? escolha;
   final List<OpcaoEscolha> opcoes;
+
+  /// True quando a pergunta foi interpretada pela IA local (os números e o
+  /// texto continuam vindo das consultas determinísticas).
+  final bool usouIaLocal;
+
+  RespostaGastos comIaLocal() => RespostaGastos(
+    titulo: titulo,
+    texto: texto,
+    tipo: tipo,
+    escolha: escolha,
+    opcoes: opcoes,
+    usouIaLocal: true,
+  );
 }
 
 /// Responde perguntas em pt-BR sobre os gastos: interpreta a pergunta de forma
 /// determinística, consulta os números reais (somente leitura) e monta o texto.
+/// Se o modelo local estiver pronto e o determinístico não reconhecer a frase,
+/// usa a IA local só para extrair a intenção em JSON.
 class AssistenteGastos {
-  AssistenteGastos(this._repo) : _consultas = ConsultasGastos(_repo);
+  AssistenteGastos(this._repo, this._assistente)
+    : _consultas = ConsultasGastos(_repo);
 
   static const exemplos = [
     'Quanto gastei com Carro nos últimos 6 meses?',
@@ -37,9 +54,14 @@ class AssistenteGastos {
   ];
 
   final Repositorio _repo;
+  final AssistenteLocal _assistente;
   final ConsultasGastos _consultas;
 
-  Future<RespostaGastos> responder(String pergunta, {DateTime? hoje}) async {
+  Future<RespostaGastos> responder(
+    String pergunta, {
+    DateTime? hoje,
+    void Function()? aoUsarIa,
+  }) async {
     final texto = pergunta.trim();
     if (texto.isEmpty) return _ajuda();
     final agora = hoje ?? DateTime.now();
@@ -51,7 +73,37 @@ class AssistenteGastos {
       cartoes: cartoes,
       hoje: agora,
     );
-    return _paraResposta(interpretacao, categorias, cartoes, agora);
+    if (interpretacao is! InterpretacaoNaoReconhecida ||
+        !_assistente.iaAvancadaPronta) {
+      return _paraResposta(interpretacao, categorias, cartoes, agora);
+    }
+
+    aoUsarIa?.call();
+    final categoriasPrompt = await _categoriasParaPrompt(categorias, agora);
+    final resposta = await _assistente.interpretarIntencaoGastos(
+      pergunta: texto,
+      hoje: agora,
+      categorias: categoriasPrompt,
+      cartoes: [for (final c in cartoes) c.nome],
+    );
+    if (resposta == null) return _ajuda(mensagem: interpretacao.mensagem);
+    final mapa = extrairJsonResposta(resposta);
+    final interpretacaoIa = interpretarJsonGastos(
+      mapa,
+      categorias: categorias,
+      cartoes: cartoes,
+      hoje: agora,
+    );
+    if (interpretacaoIa is InterpretacaoNaoReconhecida) {
+      return _ajuda(mensagem: interpretacao.mensagem);
+    }
+    return _paraResposta(
+      interpretacaoIa,
+      categorias,
+      cartoes,
+      agora,
+      usouIaLocal: true,
+    );
   }
 
   Future<RespostaGastos> responderEscolha(
@@ -66,15 +118,46 @@ class AssistenteGastos {
     return _executar(pergunta, categorias, cartoes, agora);
   }
 
+  Future<List<String>> _categoriasParaPrompt(
+    List<Categoria> categorias,
+    DateTime hoje,
+  ) async {
+    final uso = await _consultas.usoPorCategoriaNosUltimosMeses(
+      hoje: hoje,
+      meses: 6,
+    );
+    final porId = {
+      for (final c in categorias)
+        if (c.id != null) c.id!: c,
+    };
+    final ordenadas = [...categorias]..sort((a, b) {
+      final porUso = (uso[b.id] ?? 0).compareTo(uso[a.id] ?? 0);
+      if (porUso != 0) return porUso;
+      return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+    });
+    return [
+      for (final c in ordenadas.take(30))
+        '${rotuloCategoriaGastos(c, porId)} '
+            '(${c.tipo == TipoCategoria.despesa ? 'despesa' : 'receita'})',
+    ];
+  }
+
   Future<RespostaGastos> _paraResposta(
     InterpretacaoPergunta interpretacao,
     List<Categoria> categorias,
     List<Cartao> cartoes,
-    DateTime hoje,
-  ) async {
+    DateTime hoje, {
+    bool usouIaLocal = false,
+  }) async {
     switch (interpretacao) {
       case InterpretacaoReconhecida(:final pergunta):
-        return _executar(pergunta, categorias, cartoes, hoje);
+        return _executar(
+          pergunta,
+          categorias,
+          cartoes,
+          hoje,
+          usouIaLocal: usouIaLocal,
+        );
       case InterpretacaoPrecisaEscolher(:final escolha, :final opcoes):
         final opcoesFinais = opcoes.isNotEmpty
             ? opcoes
@@ -82,7 +165,7 @@ class AssistenteGastos {
                   ? await _sugestoesCategoria(escolha.pendente, categorias, hoje)
                   : _opcoesCartao(cartoes));
         if (opcoesFinais.isEmpty) return _ajuda(mensagem: escolha.mensagem);
-        return RespostaGastos(
+        final resposta = RespostaGastos(
           titulo: escolha.campo == CampoEscolha.categoria
               ? 'Escolha a categoria'
               : 'Escolha o cartão',
@@ -91,6 +174,7 @@ class AssistenteGastos {
           escolha: escolha,
           opcoes: opcoesFinais,
         );
+        return usouIaLocal ? resposta.comIaLocal() : resposta;
       case InterpretacaoNaoReconhecida(:final mensagem):
         return _ajuda(mensagem: mensagem);
     }
@@ -100,20 +184,23 @@ class AssistenteGastos {
     PerguntaGastos pergunta,
     List<Categoria> categorias,
     List<Cartao> cartoes,
-    DateTime hoje,
-  ) async {
+    DateTime hoje, {
+    bool usouIaLocal = false,
+  }) async {
+    late final RespostaGastos resposta;
     switch (pergunta.intencao) {
       case IntencaoGastos.gastoCategoriaPeriodo:
-        return _executarGastoCategoria(pergunta, categorias, hoje);
+        resposta = await _executarGastoCategoria(pergunta, categorias, hoje);
       case IntencaoGastos.maiorParcela:
-        return _executarMaiorParcela(hoje);
+        resposta = await _executarMaiorParcela(hoje);
       case IntencaoGastos.simularFatura:
-        return _executarSimularFatura(pergunta, cartoes, hoje);
+        resposta = await _executarSimularFatura(pergunta, cartoes, hoje);
       case IntencaoGastos.compararMeses:
-        return _executarCompararMeses(pergunta);
+        resposta = await _executarCompararMeses(pergunta);
       case IntencaoGastos.resumoMes:
-        return _executarResumoMes(pergunta, hoje);
+        resposta = await _executarResumoMes(pergunta, hoje);
     }
+    return usouIaLocal ? resposta.comIaLocal() : resposta;
   }
 
   Future<RespostaGastos> _executarGastoCategoria(

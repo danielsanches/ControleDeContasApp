@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:contas_simples/app.dart';
 import 'package:contas_simples/data/assistente_gastos.dart';
+import 'package:contas_simples/data/assistente_local.dart';
 import 'package:contas_simples/data/banco.dart';
 import 'package:contas_simples/data/repositorio.dart';
 import 'package:contas_simples/models.dart';
@@ -26,7 +27,7 @@ Future<(Database, Repositorio, AssistenteGastos)> _abrirServico() async {
     ),
   );
   final repo = Repositorio(db);
-  return (db, repo, AssistenteGastos(repo));
+  return (db, repo, AssistenteGastos(repo, AssistenteLocal(repo)));
 }
 
 Future<void> _add(
@@ -87,12 +88,30 @@ Future<void> _perguntar(WidgetTester tester, String pergunta) async {
 }
 
 class _ServicoLento extends AssistenteGastos {
-  _ServicoLento(super.repo);
+  _ServicoLento(Repositorio repo) : super(repo, AssistenteLocal(repo));
   final completer = Completer<RespostaGastos>();
 
   @override
-  Future<RespostaGastos> responder(String pergunta, {DateTime? hoje}) =>
-      completer.future;
+  Future<RespostaGastos> responder(
+    String pergunta, {
+    DateTime? hoje,
+    void Function()? aoUsarIa,
+  }) => completer.future;
+}
+
+class _ServicoIa extends AssistenteGastos {
+  _ServicoIa(Repositorio repo) : super(repo, AssistenteLocal(repo));
+  final completer = Completer<RespostaGastos>();
+
+  @override
+  Future<RespostaGastos> responder(
+    String pergunta, {
+    DateTime? hoje,
+    void Function()? aoUsarIa,
+  }) {
+    aoUsarIa?.call();
+    return completer.future;
+  }
 }
 
 void main() {
@@ -271,6 +290,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pronto'), findsOneWidget);
     expect(find.text('Resposta de teste'), findsOneWidget);
+  });
+
+  testWidgets('caminho com IA mostra estado explicito e aviso de carga fria', (
+    tester,
+  ) async {
+    final aberto = (await tester.runAsync(_abrirServico))!;
+    final (db, repo, _) = aberto;
+    addTearDown(db.close);
+    final servico = _ServicoIa(repo);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PerguntasGastosPage(
+          servico: servico,
+          hoje: DateTime(2027, 1, 15),
+        ),
+      ),
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Sua pergunta'),
+      'me explica isso pra mim',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Perguntar'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Interpretando com IA local…'), findsOneWidget);
+    expect(
+      find.textContaining('20 a 30 segundos'),
+      findsOneWidget,
+    );
+    final botao = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Perguntar'),
+    );
+    expect(botao.onPressed, isNull);
+
+    servico.completer.complete(
+      const RespostaGastos(
+        titulo: 'Gastos com Carro',
+        texto: 'Você gastou R\$ 10,00 com Carro.',
+        usouIaLocal: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Interpretação feita com IA local'), findsOneWidget);
   });
 
   testWidgets('Home tem atalho que abre a tela de perguntas', (tester) async {
