@@ -93,6 +93,7 @@ class AssistenteGastos {
       categorias: categorias,
       cartoes: cartoes,
       hoje: agora,
+      pergunta: texto,
     );
     if (interpretacaoIa is InterpretacaoNaoReconhecida) {
       return _ajuda(mensagem: interpretacao.mensagem);
@@ -130,8 +131,17 @@ class AssistenteGastos {
       for (final c in categorias)
         if (c.id != null) c.id!: c,
     };
+    int usoComFilhas(Categoria c) {
+      var total = uso[c.id] ?? 0;
+      if (c.paiId != null) return total;
+      for (final filha in categorias) {
+        if (filha.paiId == c.id) total += uso[filha.id] ?? 0;
+      }
+      return total;
+    }
+
     final ordenadas = [...categorias]..sort((a, b) {
-      final porUso = (uso[b.id] ?? 0).compareTo(uso[a.id] ?? 0);
+      final porUso = usoComFilhas(b).compareTo(usoComFilhas(a));
       if (porUso != 0) return porUso;
       return a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
     });

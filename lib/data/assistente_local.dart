@@ -380,16 +380,28 @@ class AssistenteLocal {
     final data = formatarDataIso(hoje);
     final mesAtual = '${hoje.year}-${hoje.month.toString().padLeft(2, '0')}';
     final sistema =
-        'Você interpreta perguntas sobre gastos pessoais em português do Brasil. '
+        'Você classifica perguntas sobre gastos pessoais em português do Brasil. '
         'Responda APENAS um objeto JSON válido, sem texto fora do JSON. '
-        'Intenções permitidas: "gasto_categoria_periodo", "maior_parcela", '
-        '"simular_fatura", "comparar_meses", "resumo_mes" ou "nao_reconhecida". '
+        'Use exatamente uma intenção:\n'
+        '- "gasto_categoria_periodo": quanto gastou com uma categoria em um período '
+        '(ex.: "nos últimos 6 meses" ou "nos últimos seis meses" → "meses":6; '
+        'um mês específico → "mes":"AAAA-MM"). Campos: "categoria" e "meses" ou "mes".\n'
+        '- "maior_parcela": maior parcela ativa no mês atual.\n'
+        '- "simular_fatura": meses para a fatura ficar dentro de um valor ("valorAlvo" '
+        'em centavos; ex.: R\$ 1.000 = 100000; "cartao" opcional).\n'
+        '- "comparar_meses": SOMENTE quando a pergunta pede para comparar dois meses '
+        '(ex.: "compare novembro e dezembro") → "mesA" e "mesB".\n'
+        '- "resumo_mes": como foi o mês → "mes" opcional.\n'
+        '- "nao_reconhecida": pergunta que não seja sobre gastos.\n'
         'Chaves permitidas: "intencao" (string), "categoria" (nome exato da lista), '
         '"meses" (inteiro de 1 a 24), "mes" ("AAAA-MM"), "mesA" ("AAAA-MM"), '
         '"mesB" ("AAAA-MM"), "cartao" (nome exato da lista ou "Todos os cartões"), '
-        '"valorAlvo" (inteiro em centavos, maior que zero; ex.: R\$ 1.000 = 100000). '
+        '"valorAlvo" (inteiro em centavos, maior que zero). '
         'Resolva meses relativos usando a data de hoje. '
-        'Se a pergunta não for sobre os gastos, responda {"intencao":"nao_reconhecida"}.';
+        'Não use "mesA"/"mesB" para período de meses. '
+        'Se a pergunta citar uma categoria principal (ex.: "carro"), use o nome '
+        'principal exato ("Carro"), não uma subcategoria ("Carro › ..."). '
+        'Responda só com as chaves necessárias para a intenção escolhida.';
     final prompt =
         'Data de hoje: $data (mês atual: $mesAtual).\n'
         'Categorias (nome | tipo): ${categorias.isEmpty ? 'nenhuma' : categorias.join('; ')}\n'

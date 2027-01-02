@@ -431,8 +431,53 @@ void main() {
     final linhas = prompt.substring(inicio, fim).split('; ');
     expect(linhas, hasLength(30));
     expect(linhas.first, 'Categoria 35 (despesa)');
-    expect(prompt, contains('Carro › Manutenção (despesa)'));
+    expect(linhas[1], 'Carro (despesa)');
+    expect(linhas[2], 'Carro › Manutenção (despesa)');
     expect(prompt, contains('Salário (receita)'));
     expect(prompt, isNot(contains('Categoria 23 (despesa)')));
+  });
+
+  test('subcategoria devolvida pela IA volta para a principal citada', () async {
+    final amb = await _preparar(
+      respostaIa:
+          '{"intencao":"gasto_categoria_periodo","categoria":"Carro › Manutenção","meses":6}',
+    );
+    addTearDown(amb.db.close);
+    await _semearDados(amb.repo);
+    final repo = amb.repo;
+    final carro = (await repo.listarTodasCategorias()).firstWhere(
+      (c) => c.nome == 'Carro',
+    );
+    await repo.salvarCategoria(
+      Categoria(
+        nome: 'Manutenção',
+        tipo: TipoCategoria.despesa,
+        paiId: carro.id,
+      ),
+    );
+    final manutencao = (await repo.listarTodasCategorias()).firstWhere(
+      (c) => c.nome == 'Manutenção' && c.paiId == carro.id,
+    );
+    await _add(
+      repo,
+      descricao: 'Revisao',
+      valor: 7000,
+      data: DateTime(2027, 1, 10),
+      categoriaId: manutencao.id,
+    );
+
+    final pergunta = 'quanto eu desembolsei com carro nos ultimos seis meses';
+    final r = await amb.servico.responder(pergunta, hoje: DateTime(2027, 1, 15));
+    expect(r.usouIaLocal, isTrue);
+    expect(r.titulo, 'Gastos com Carro');
+    expect(r.texto, contains(formatarMoeda(27000)));
+
+    // Se a pergunta cita a subcategoria, mantém a subcategoria devolvida.
+    final rFilha = await amb.servico.responder(
+      'quanto eu desembolsei com manutenção nos ultimos seis meses',
+      hoje: DateTime(2027, 1, 15),
+    );
+    expect(rFilha.titulo, 'Gastos com Manutenção');
+    expect(rFilha.texto, contains(formatarMoeda(7000)));
   });
 }

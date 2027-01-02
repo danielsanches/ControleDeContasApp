@@ -654,8 +654,9 @@ DateTime? _mesJson(Object? valor) {
 InterpretacaoPergunta _jsonGastoCategoria(
   Map<String, dynamic> json,
   List<Categoria> categorias,
-  DateTime hoje,
-) {
+  DateTime hoje, {
+  String? pergunta,
+}) {
   final temMeses = json['meses'] != null;
   final temMes = json['mes'] != null;
   if (temMeses && temMes) return const InterpretacaoNaoReconhecida();
@@ -723,7 +724,27 @@ InterpretacaoPergunta _jsonGastoCategoria(
       .toList();
   final casadas = casar(catsDespesa);
   if (casadas.length == 1) {
-    return InterpretacaoReconhecida(pendente(categoriaId: casadas.single.id));
+    var escolhida = casadas.single;
+    final paiId = escolhida.paiId;
+    if (paiId != null && pergunta != null && pergunta.trim().isNotEmpty) {
+      final normPergunta = normalizarTextoGastos(pergunta);
+      Categoria? pai;
+      for (final c in categorias) {
+        if (c.id == paiId) {
+          pai = c;
+          break;
+        }
+      }
+      if (pai != null &&
+          _contemFrase(normPergunta, normalizarTextoGastos(pai.nome)) &&
+          !_contemFrase(
+            normPergunta,
+            normalizarTextoGastos(escolhida.nome),
+          )) {
+        escolhida = pai;
+      }
+    }
+    return InterpretacaoReconhecida(pendente(categoriaId: escolhida.id));
   }
   if (casadas.length > 1) {
     return InterpretacaoPrecisaEscolher(
@@ -838,6 +859,7 @@ InterpretacaoPergunta interpretarJsonGastos(
   required List<Categoria> categorias,
   required List<Cartao> cartoes,
   required DateTime hoje,
+  String? pergunta,
 }) {
   if (json == null) return const InterpretacaoNaoReconhecida();
   final brutoIntencao = json['intencao'];
@@ -880,7 +902,7 @@ InterpretacaoPergunta interpretarJsonGastos(
         PerguntaGastos(intencao: IntencaoGastos.resumoMes, mes: mes),
       );
     case IntencaoGastos.gastoCategoriaPeriodo:
-      return _jsonGastoCategoria(json, categorias, hoje);
+      return _jsonGastoCategoria(json, categorias, hoje, pergunta: pergunta);
   }
 }
 
