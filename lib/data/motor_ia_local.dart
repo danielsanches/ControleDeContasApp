@@ -62,7 +62,7 @@ class InfoModeloLocal {
   final String licenca;
   final String urlLicenca;
 
-  static const qwen35_2b = InfoModeloLocal(
+  static const qwen352b = InfoModeloLocal(
     id: 'qwen3.5-2b',
     nome: 'Qwen3.5 2B',
     tamanhoRotulo: '~1,28 GB',
@@ -81,10 +81,12 @@ class InfoModeloLocal {
     topP: 0.8,
     topK: 20,
     licenca: 'Apache 2.0',
-    urlLicenca: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
+    urlLicenca:
+        'https://huggingface.co/Qwen/Qwen3.5-2B/blob/'
+        '15852e8c16360a2fea060d615a32b45270f8a8fc/LICENSE',
   );
 
-  static const gemma4_e2b = InfoModeloLocal(
+  static const gemma4e2b = InfoModeloLocal(
     id: 'gemma4-e2b',
     nome: 'Gemma 4 E2B',
     tamanhoRotulo: '~2,62 GB',
@@ -108,7 +110,7 @@ class InfoModeloLocal {
   );
 
   /// Tiers disponíveis, do menor para o maior.
-  static const catalogo = [qwen35_2b, gemma4_e2b];
+  static const catalogo = [qwen352b, gemma4e2b];
 
   /// Escolhe o maior tier que o aparelho suporta; null se nenhum.
   static InfoModeloLocal? paraDispositivo(CapacidadeDispositivo capacidade) {
@@ -141,6 +143,9 @@ class InfoModeloLocal {
     }
     final modelo = paraDispositivo(capacidade);
     if (modelo == null) {
+      if (capacidade.isLowRamDevice) {
+        return 'Desabilitado automaticamente (aparelho marcado como low-RAM).';
+      }
       final ram = (capacidade.totalRamBytes / (1024 * 1024 * 1024))
           .toStringAsFixed(1)
           .replaceAll('.', ',');
@@ -193,6 +198,10 @@ abstract class MotorIaLocal {
   ValueListenable<EstadoModeloLocal> get estado;
   ValueListenable<double> get progressoDownload;
   String? get ultimoErro;
+
+  /// True quando um arquivo do modelo legado (Qwen2.5 0.5B) foi removido na
+  /// inicialização; usado pela UI para explicar a troca de modelo uma vez.
+  bool get removeuLegado;
 
   /// Define o modelo (descritor do catálogo) que o motor baixa e executa.
   void configurarModelo(InfoModeloLocal modelo);

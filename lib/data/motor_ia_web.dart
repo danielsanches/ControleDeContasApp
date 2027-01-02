@@ -16,6 +16,9 @@ class MotorIaNativo implements MotorIaLocal {
   String? get ultimoErro => null;
 
   @override
+  bool get removeuLegado => false;
+
+  @override
   void configurarModelo(InfoModeloLocal modelo) {}
 
   @override

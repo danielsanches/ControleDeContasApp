@@ -74,7 +74,7 @@ void main() {
   MotorIaNativo criarMotor(
     Uri url, {
     String hash = 'hash-ok',
-    InfoModeloLocal modelo = InfoModeloLocal.qwen35_2b,
+    InfoModeloLocal modelo = InfoModeloLocal.qwen352b,
   }) => MotorIaNativo(
     modelo: modelo,
     url: url,
@@ -86,7 +86,7 @@ void main() {
     esperaEntreTentativas: (_) => Duration.zero,
   );
 
-  File arquivoModelo([InfoModeloLocal modelo = InfoModeloLocal.qwen35_2b]) =>
+  File arquivoModelo([InfoModeloLocal modelo = InfoModeloLocal.qwen352b]) =>
       File('${pasta.path}/modelos_ia/${modelo.arquivo}');
 
   test('retoma o download de onde parou apos queda de conexao', () async {
@@ -144,15 +144,15 @@ void main() {
     await servidor.iniciar();
     addTearDown(servidor.parar);
 
-    final motor = criarMotor(servidor.url, modelo: InfoModeloLocal.gemma4_e2b);
+    final motor = criarMotor(servidor.url, modelo: InfoModeloLocal.gemma4e2b);
     await motor.baixarModelo();
 
     expect(motor.estado.value, EstadoModeloLocal.pronto);
     expect(
-      await arquivoModelo(InfoModeloLocal.gemma4_e2b).readAsBytes(),
+      await arquivoModelo(InfoModeloLocal.gemma4e2b).readAsBytes(),
       dados,
     );
-    expect(await arquivoModelo(InfoModeloLocal.qwen35_2b).exists(), isFalse);
+    expect(await arquivoModelo(InfoModeloLocal.qwen352b).exists(), isFalse);
   });
 
   test('cancelar download descarta o parcial e nao mostra erro', () async {

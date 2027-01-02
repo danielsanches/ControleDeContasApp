@@ -57,8 +57,8 @@ void main() {
 
   group('G3: gate de memoria antes de carregar o modelo', () {
     test('limiar de RAM disponivel por modelo', () {
-      final qwen = InfoModeloLocal.qwen35_2b;
-      final gemma = InfoModeloLocal.gemma4_e2b;
+      final qwen = InfoModeloLocal.qwen352b;
+      final gemma = InfoModeloLocal.gemma4e2b;
       expect(
         memoriaSuficienteParaModelo(qwen, _cap(avail: 1999999999)),
         isFalse,
@@ -82,7 +82,7 @@ void main() {
       final modelos = Directory('${pasta.path}/modelos_ia');
       await modelos.create(recursive: true);
       final arquivo = File(
-        '${modelos.path}/${InfoModeloLocal.qwen35_2b.arquivo}',
+        '${modelos.path}/${InfoModeloLocal.qwen352b.arquivo}',
       );
       await arquivo.writeAsBytes([0, 0, 0, 0]);
       return (pasta, arquivo);
@@ -92,7 +92,7 @@ void main() {
       Directory pasta,
       Future<CapacidadeDispositivo> Function() sonda,
     ) => MotorIaNativo(
-      modelo: InfoModeloLocal.qwen35_2b,
+      modelo: InfoModeloLocal.qwen352b,
       url: Uri.parse('http://127.0.0.1:1/modelo'),
       tamanhoBytes: 4,
       sha256: 'x',

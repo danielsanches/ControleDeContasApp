@@ -161,7 +161,7 @@ class AssistenteLocal {
   /// Leitura de cupom/comprovante via OCR offline (Android).
   final ValueNotifier<bool> leituraCupomAtiva = ValueNotifier(false);
 
-  /// Camada 2 (SLM local): sempre false em aparelhos com < 4 GB de RAM / não elegíveis.
+  /// Camada 2 (SLM local): sempre false em aparelhos com < 6 GB de RAM / não elegíveis.
   final ValueNotifier<bool> modeloLocalAtivo = ValueNotifier(false);
 
   CapacidadeDispositivo _capacidade =

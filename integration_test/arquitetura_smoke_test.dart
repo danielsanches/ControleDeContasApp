@@ -11,7 +11,7 @@ import 'package:llamadart/llamadart.dart';
 ///   adb push gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf /data/local/tmp/
 ///
 /// Executar:
-///   flutter test integration_test/arquitetura_smoke_test.dart -d <device>
+///   flutter test integration_test/arquitetura_smoke_test.dart -d `<device>`
 const _pastaModelos = '/data/local/tmp';
 
 const _modelos = {

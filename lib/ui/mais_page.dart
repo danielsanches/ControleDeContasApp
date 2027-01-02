@@ -422,7 +422,7 @@ class _PainelModeloLocal extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (motor.ultimoErro == null)
+                    if (motor.removeuLegado && motor.ultimoErro == null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
@@ -476,7 +476,7 @@ class _PainelModeloLocal extends StatelessWidget {
                   ],
                 ),
               const SizedBox(height: 8),
-              Text(
+              SelectableText(
                 'Modelo sob licença ${modelo.licenca}: ${modelo.urlLicenca}',
                 style: const TextStyle(fontSize: 11),
               ),

@@ -17,20 +17,16 @@ class MotorIaNativo implements MotorIaLocal {
   /// Os parâmetros opcionais existem para testes (servidor local, pasta
   /// temporária, hash falso, sonda de memória); o app usa os valores padrão.
   MotorIaNativo({
-    InfoModeloLocal? modelo,
-    Uri? url,
-    int? tamanhoBytes,
-    String? sha256,
+    this._modelo,
+    this._url,
+    this._tamanhoBytes,
+    this._sha256,
     Future<Directory> Function()? pastaBase,
     Future<String?> Function(File arquivo)? calcularSha256,
     bool? plataformaSuportada,
     Duration Function(int tentativa)? esperaEntreTentativas,
     Future<CapacidadeDispositivo> Function()? memoriaDisponivel,
-  }) : _modelo = modelo,
-       _url = url,
-       _tamanhoBytes = tamanhoBytes,
-       _sha256 = sha256,
-       _pastaBase = pastaBase ?? getApplicationSupportDirectory,
+  }) : _pastaBase = pastaBase ?? getApplicationSupportDirectory,
        _calcularSha256 = calcularSha256 ?? _sha256PeloAndroid,
        _suportado = plataformaSuportada ?? Platform.isAndroid,
        _espera = esperaEntreTentativas ?? ((n) => Duration(seconds: 3 * n)),
@@ -75,6 +71,10 @@ class MotorIaNativo implements MotorIaLocal {
   String? _ultimoErro;
   @override
   String? get ultimoErro => _ultimoErro;
+
+  bool _removeuLegado = false;
+  @override
+  bool get removeuLegado => _removeuLegado;
 
   LlamaEngine? _engine;
   Timer? _timerOciosidade;
@@ -128,8 +128,11 @@ class MotorIaNativo implements MotorIaLocal {
     try {
       final pasta = await _pastaModelos();
       final legado = File(p.join(pasta.path, _arquivoLegado));
+      final parcial = File('${legado.path}.part');
+      final existia = await legado.exists() || await parcial.exists();
       await _apagar(legado);
-      await _apagar(File('${legado.path}.part'));
+      await _apagar(parcial);
+      if (existia) _removeuLegado = true;
     } catch (_) {}
   }
 

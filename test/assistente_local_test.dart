@@ -43,6 +43,8 @@ class _MotorIaFalso implements MotorIaLocal {
   final ValueNotifier<double> progressoDownload = ValueNotifier(0);
   @override
   String? ultimoErro;
+  @override
+  bool removeuLegado = false;
   final String? resposta;
   int chamadasGerar = 0;
   int chamadasInicializar = 0;
@@ -129,6 +131,7 @@ void main() {
     test('aparelho de 4 GB fica sem tier e desabilita o toggle', () async {
       final (db, repo) = await _abrirBancoEmMemoria();
       addTearDown(db.close);
+      await repo.salvarPreferencia('assistente_modelo_local', '1');
       final motor = _MotorIaFalso();
       final assistente = AssistenteLocal(
         repo,
@@ -160,8 +163,8 @@ void main() {
       await assistente.carregar();
 
       expect(assistente.suportaModeloLocal, isTrue);
-      expect(assistente.modeloLocal, InfoModeloLocal.qwen35_2b);
-      expect(motor.modeloConfigurado, InfoModeloLocal.qwen35_2b);
+      expect(assistente.modeloLocal, InfoModeloLocal.qwen352b);
+      expect(motor.modeloConfigurado, InfoModeloLocal.qwen352b);
       expect(motor.chamadasInicializar, 1);
       expect(assistente.modeloLocalAtivo.value, isFalse);
 
@@ -180,10 +183,30 @@ void main() {
       );
       await assistente.carregar();
 
-      expect(assistente.modeloLocal, InfoModeloLocal.gemma4_e2b);
-      expect(motor.modeloConfigurado, InfoModeloLocal.gemma4_e2b);
+      expect(assistente.modeloLocal, InfoModeloLocal.gemma4e2b);
+      expect(motor.modeloConfigurado, InfoModeloLocal.gemma4e2b);
       expect(motor.chamadasInicializar, 1);
     });
+
+    test(
+      'preferencia ligada com modelo novo nao baixado mantem toggle e pede download',
+      () async {
+        final (db, repo) = await _abrirBancoEmMemoria();
+        addTearDown(db.close);
+        await repo.salvarPreferencia('assistente_modelo_local', '1');
+        final motor = _MotorIaFalso(inicial: EstadoModeloLocal.naoBaixado);
+        final assistente = AssistenteLocal(
+          repo,
+          detector: _DetectorFalso(cap6Gb),
+          motor: motor,
+        );
+        await assistente.carregar();
+
+        expect(assistente.modeloLocalAtivo.value, isTrue);
+        expect(assistente.iaAvancadaPronta, isFalse);
+        expect(assistente.modeloLocal, InfoModeloLocal.qwen352b);
+      },
+    );
 
     test('limpeza do arquivo legado roda mesmo abaixo de 6 GB, sem selecionar tier', () async {
       final (db, repo) = await _abrirBancoEmMemoria();
@@ -215,6 +238,29 @@ void main() {
       expect(await parcialLegado.exists(), isFalse);
       expect(assistente.modeloLocal, isNull);
       expect(assistente.modeloLocalAtivo.value, isFalse);
+      expect(motor.removeuLegado, isTrue);
+    });
+
+    test('sem arquivo legado nao sinaliza troca de modelo', () async {
+      final (db, repo) = await _abrirBancoEmMemoria();
+      addTearDown(db.close);
+      final pasta = await Directory.systemTemp.createTemp('sem_legado_ia');
+      addTearDown(() async {
+        if (await pasta.exists()) await pasta.delete(recursive: true);
+      });
+      final motor = MotorIaNativo(
+        pastaBase: () async => pasta,
+        plataformaSuportada: true,
+        memoriaDisponivel: () async => cap6Gb,
+      );
+      final assistente = AssistenteLocal(
+        repo,
+        detector: _DetectorFalso(cap6Gb),
+        motor: motor,
+      );
+      await assistente.carregar();
+
+      expect(motor.removeuLegado, isFalse);
     });
 
     test(
@@ -233,7 +279,7 @@ void main() {
         );
         await legado.writeAsBytes([1, 2, 3]);
         final parcialNovo = File(
-          '${modelos.path}/${InfoModeloLocal.qwen35_2b.arquivo}.part',
+          '${modelos.path}/${InfoModeloLocal.qwen352b.arquivo}.part',
         );
         await parcialNovo.writeAsBytes([1, 2, 3, 4, 5]);
 
@@ -251,6 +297,7 @@ void main() {
 
         expect(await legado.exists(), isFalse);
         expect(await parcialNovo.exists(), isTrue);
+        expect(motor.removeuLegado, isTrue);
         expect(motor.estado.value, EstadoModeloLocal.naoBaixado);
         expect(motor.progressoDownload.value, greaterThan(0));
       },
@@ -927,7 +974,7 @@ CARTAO DE DEBITO A VISTA
           android: true,
         );
         final modelo = InfoModeloLocal.paraDispositivo(cap);
-        expect(modelo, InfoModeloLocal.qwen35_2b);
+        expect(modelo, InfoModeloLocal.qwen352b);
         expect(
           cap.freeStorageBytes >= modelo!.armazenamentoMinimoBytes,
           isFalse,
