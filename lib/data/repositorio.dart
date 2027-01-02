@@ -2,6 +2,9 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models.dart';
 import 'banco.dart';
+import 'recorrencias_fixas.dart';
+
+export 'recorrencias_fixas.dart' show diasNoMes, inicioDoMes, somarMeses;
 
 class MovimentacaoFatura {
   const MovimentacaoFatura({
@@ -29,16 +32,6 @@ const _mesesRecorrenciaFixa = 24;
 class _CacheRecorrencias {
   int? maiorIndice;
 }
-
-DateTime inicioDoMes(int ano, int mes) => DateTime(ano, mes, 1);
-
-DateTime somarMeses(DateTime d, int meses) {
-  final alvo = DateTime(d.year, d.month + meses, 1);
-  final dia = d.day.clamp(1, diasNoMes(alvo.year, alvo.month));
-  return DateTime(alvo.year, alvo.month, dia);
-}
-
-int diasNoMes(int ano, int mes) => DateTime(ano, mes + 1, 0).day;
 
 String _iso(DateTime d) => formatarDataIso(d);
 
@@ -69,14 +62,14 @@ class Repositorio {
 
   bool recorrenciasGarantidasNoMes(int ano, int mes) => _garantido(
     _cachePorBanco[db],
-    _indiceMes(inicioDoMes(ano, mes)),
+    indiceMes(inicioDoMes(ano, mes)),
   );
 
   static bool recorrenciasGarantidasNoBanco(
     Database db,
     int ano,
     int mes,
-  ) => _garantido(_cachePorBanco[db], _indiceMes(inicioDoMes(ano, mes)));
+  ) => _garantido(_cachePorBanco[db], indiceMes(inicioDoMes(ano, mes)));
 
   // ---------- Usuário ----------
 
@@ -590,7 +583,7 @@ class Repositorio {
     final cartoes = await _cartoesPorId(txn);
     final mudouData =
         formatarDataIso(novo.data) != formatarDataIso(antigo.data);
-    final deslocamento = _indiceMes(novo.data) - _indiceMes(antigo.data);
+    final deslocamento = indiceMes(novo.data) - indiceMes(antigo.data);
     final mudouOrigem =
         novo.contaId != antigo.contaId || novo.cartaoId != antigo.cartaoId;
     final cartaoNovo = novo.cartaoId == null ? null : cartoes[novo.cartaoId];
@@ -598,7 +591,7 @@ class Repositorio {
         ? faturaDe(cartaoNovo, novo.data)
         : null;
     final deslocamentoFatura = manterFaturaInformada
-        ? _indiceMes(novo.dataEfetiva) - _indiceMes(antigo.dataEfetiva)
+        ? indiceMes(novo.dataEfetiva) - indiceMes(antigo.dataEfetiva)
         : 0;
     final mudouFatura = deslocamentoFatura != 0;
     final batch = txn.batch();
@@ -618,12 +611,12 @@ class Repositorio {
           ..cartaoId = novo.cartaoId;
       }
       if (mudouData) {
-        o.data = _dataNoMes(_indiceMes(o.data) + deslocamento, novo.data.day);
+        o.data = dataNoMes(indiceMes(o.data) + deslocamento, novo.data.day);
       }
       _normalizarPagamento(o);
       if (mudouData || mudouOrigem) {
         if (cartaoNovo != null && faturaBaseNovo != null) {
-          final meses = _indiceMes(o.data) - _indiceMes(novo.data);
+          final meses = indiceMes(o.data) - indiceMes(novo.data);
           o.fatura = faturaDeslocada(cartaoNovo, faturaBaseNovo, meses);
         } else {
           o.fatura = null;
@@ -643,7 +636,7 @@ class Repositorio {
     // Série de fixo empurrada para meses à frente: os meses que ficaram
     // vazios (além do de origem, tratado ao gravar este item) não voltam.
     final deslocamentoEfetivo =
-        _indiceMes(novo.dataEfetiva) - _indiceMes(antigo.dataEfetiva);
+        indiceMes(novo.dataEfetiva) - indiceMes(antigo.dataEfetiva);
     if (antigo.despesaFixa && deslocamentoEfetivo > 1) {
       for (var k = 1; k < deslocamentoEfetivo; k++) {
         await _registrarExclusao(
@@ -654,17 +647,6 @@ class Repositorio {
         );
       }
     }
-  }
-
-  static int _indiceMes(DateTime d) => d.year * 12 + d.month - 1;
-
-  /// Data no mês de índice [indice] ([_indiceMes]), no [dia] (limitado ao
-  /// último dia do mês).
-  static DateTime _dataNoMes(int indice, int dia) {
-    final ano = indice ~/ 12;
-    final mes = indice % 12 + 1;
-    final ultimo = DateTime(ano, mes + 1, 0).day;
-    return DateTime(ano, mes, dia < ultimo ? dia : ultimo);
   }
 
   Future<Lancamento?> buscarPossivelDuplicidade({
@@ -817,7 +799,7 @@ class Repositorio {
       if (anterior != null &&
           anterior.despesaFixa &&
           (!atual.despesaFixa ||
-              _mes(atual.dataEfetiva) != _mes(anterior.dataEfetiva))) {
+              mesIso(atual.dataEfetiva) != mesIso(anterior.dataEfetiva))) {
         await _registrarExclusao(
           txn,
           anterior,
@@ -914,106 +896,22 @@ class Repositorio {
   }
 
   Future<void> garantirRecorrenciasFixasNoMes(int ano, int mes) async {
-    final alvoIndice = _indiceMes(inicioDoMes(ano, mes));
+    final alvoIndice = indiceMes(inicioDoMes(ano, mes));
     final cache = _cacheRecorrencias;
     final maiorVerificado = cache.maiorIndice;
     if (maiorVerificado != null && alvoIndice <= maiorVerificado) return;
 
     await db.transaction((txn) async {
-      final r = await txn.query(
-        'lancamentos',
-        where: 'despesa_fixa = 1 AND parcela IS NULL AND (parcelas IS NULL OR parcelas <= 1)',
-      );
-      if (r.isEmpty) return;
+      final dados = await carregarRecorrenciasFixas(txn);
+      if (dados.grupos.isEmpty) return;
 
-      final mesesExcluidos = <int, Set<String>>{};
-      final encerramentos = <int, String>{};
-      for (final e in await txn.query('recorrencias_excluidas')) {
-        final serie = e['serie'] as int;
-        final mesExcluido = e['mes'] as String;
-        if (e['proximos'] == 1) {
-          final atual = encerramentos[serie];
-          if (atual == null || mesExcluido.compareTo(atual) < 0) {
-            encerramentos[serie] = mesExcluido;
-          }
-        } else {
-          mesesExcluidos.putIfAbsent(serie, () => <String>{}).add(mesExcluido);
-        }
-      }
-
-      final grupos = <int, List<Lancamento>>{};
-      for (final l in r.map(Lancamento.deMapa)) {
-        if (l.serie != null) grupos.putIfAbsent(l.serie!, () => []).add(l);
-      }
-      if (grupos.isEmpty) return;
-
-      final cartoes = await _cartoesPorId(txn);
       final batch = txn.batch();
       var alterou = false;
-
-      for (final MapEntry(key: serie, value: grupo) in grupos.entries) {
-        grupo.sort((a, b) {
-          final porData = a.data.compareTo(b.data);
-          if (porData != 0) return porData;
-          return (a.id ?? 0).compareTo(b.id ?? 0);
-        });
-        // A série é uma sequência de meses de compra; o dia e a fatura são
-        // ancorados na última ocorrência que representa a série (ignorando
-        // edições pontuais isoladas na última ocorrência).
-        final inicio = grupo.first;
-        final inicioCompraIndice = _indiceMes(inicio.data);
-        if (alvoIndice < inicioCompraIndice) continue;
-
-        final existentes = {for (final l in grupo) _mes(l.data)};
-        final excluidosDaSerie = mesesExcluidos[serie];
-        final encerramento = encerramentos[serie];
-        final modelo = _modeloDaSerie(grupo);
-        final diaCompra = _diaCompraDaSerie(grupo);
-        final cartaoModelo = modelo.cartaoId == null
-            ? null
-            : cartoes[modelo.cartaoId];
-        final offsetFatura = _offsetFaturaDaSerie(grupo);
-        final diaFatura = _diaFaturaDaSerie(grupo, cartaoModelo);
-
-        for (var p = inicioCompraIndice; p <= alvoIndice; p++) {
-          final mesCompraIso = _mes(DateTime(p ~/ 12, p % 12 + 1, 1));
-          if (existentes.contains(mesCompraIso)) continue;
-
-          final data = _dataNoMes(p, diaCompra);
-          DateTime? fatura;
-          if (offsetFatura != null) {
-            final idxFatura = p + offsetFatura;
-            final mesFatura = DateTime(idxFatura ~/ 12, idxFatura % 12 + 1, 1);
-            fatura = DateTime(
-              mesFatura.year,
-              mesFatura.month,
-              diaFatura.clamp(1, diasNoMes(mesFatura.year, mesFatura.month)),
-            );
-          }
-          final mesEfetivoIso = _mes(fatura ?? data);
-          if (encerramento != null &&
-              mesEfetivoIso.compareTo(encerramento) >= 0) {
-            break;
-          }
-          if (excluidosDaSerie?.contains(mesEfetivoIso) ?? false) continue;
-
-          final novo = Lancamento(
-            descricao: modelo.descricao,
-            valor: modelo.valor,
-            data: data,
-            fatura: fatura,
-            tipo: modelo.tipo,
-            contaId: modelo.contaId,
-            cartaoId: modelo.cartaoId,
-            categoriaId: modelo.categoriaId,
-            observacao: modelo.observacao,
-            confirmado: false,
-            despesaFixa: true,
-            serie: serie,
-          );
+      for (final serie in dados.grupos.keys) {
+        final novas = dados.gerarDaSerie(serie, indiceCompraAte: alvoIndice);
+        for (final novo in novas) {
           batch.insert('lancamentos', novo.paraMapa());
           alterou = true;
-          existentes.add(mesCompraIso);
         }
       }
       if (alterou) await batch.commit(noResult: true);
@@ -1023,66 +921,6 @@ class Repositorio {
       cache.maiorIndice = alvoIndice;
     }
   }
-
-  T _valorDaSerie<T>(List<Lancamento> grupo, T Function(Lancamento) valor) {
-    final ultimo = valor(grupo.last);
-    if (grupo.length == 1) return ultimo;
-    final anterior = valor(grupo[grupo.length - 2]);
-    return ultimo == anterior ? ultimo : anterior;
-  }
-
-  Lancamento _modeloDaSerie(List<Lancamento> grupo) {
-    final base = grupo.last.copiar();
-    if (grupo.length == 1) return base;
-    return base
-      ..descricao = _valorDaSerie(grupo, (l) => l.descricao)
-      ..valor = _valorDaSerie(grupo, (l) => l.valor)
-      ..tipo = _valorDaSerie(grupo, (l) => l.tipo)
-      ..contaId = _valorDaSerie(grupo, (l) => l.contaId)
-      ..cartaoId = _valorDaSerie(grupo, (l) => l.cartaoId)
-      ..categoriaId = _valorDaSerie(grupo, (l) => l.categoriaId)
-      ..observacao = _valorDaSerie(grupo, (l) => l.observacao);
-  }
-
-  /// Dia de compra da série. Ignora um dia diferente apenas na última
-  /// ocorrência (edição "apenas este"), mas entende dias 29..31 limitados ao
-  /// fim de meses curtos.
-  int _diaCompraDaSerie(List<Lancamento> grupo) {
-    final ultimo = grupo.last.data;
-    if (grupo.length == 1) return ultimo.day;
-    final anterior = grupo[grupo.length - 2].data;
-    if (ultimo.day == anterior.day) return ultimo.day;
-    final ultimoFim = diasNoMes(ultimo.year, ultimo.month);
-    final anteriorFim = diasNoMes(anterior.year, anterior.month);
-    if (ultimo.day == ultimoFim && anterior.day > ultimo.day) {
-      return anterior.day;
-    }
-    if (anterior.day == anteriorFim && ultimo.day > anterior.day) {
-      return ultimo.day;
-    }
-    return anterior.day;
-  }
-
-  /// Diferença (em meses) entre a data da compra e a fatura da série.
-  int? _offsetFaturaDaSerie(List<Lancamento> grupo) {
-    int? offset(Lancamento l) =>
-        l.fatura == null ? null : _indiceMes(l.fatura!) - _indiceMes(l.data);
-    final ultimo = offset(grupo.last);
-    if (grupo.length == 1) return ultimo;
-    final anterior = offset(grupo[grupo.length - 2]);
-    return ultimo == anterior ? ultimo : anterior;
-  }
-
-  int _diaFaturaDaSerie(List<Lancamento> grupo, Cartao? cartao) {
-    if (cartao?.diaVencimento != null) return cartao!.diaVencimento!;
-    final ultimo = grupo.last.fatura?.day;
-    if (grupo.length == 1) return ultimo ?? 1;
-    final anterior = grupo[grupo.length - 2].fatura?.day;
-    return (ultimo == anterior ? ultimo : anterior) ?? 1;
-  }
-
-  static String _mes(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
 
   /// Registra que o mês [mes] (e, com [proximos], os seguintes) da série de
   /// [l] foi excluído, para não ser recriado.
@@ -1095,7 +933,7 @@ class Repositorio {
     if (l.serie == null) return;
     await e.insert('recorrencias_excluidas', {
       'serie': l.serie,
-      'mes': _mes(mes),
+      'mes': mesIso(mes),
       'proximos': proximos ? 1 : 0,
     });
   }
@@ -1174,8 +1012,8 @@ class Repositorio {
       final cartoes = await _cartoesPorId(txn);
       final novaFatura = deslocarFatura(l, cartoes[l.cartaoId], meses);
       final faturaAnterior = l.fatura;
-      final mesOrigem = _mes(l.dataEfetiva);
-      final mesDestino = _mes(novaFatura ?? l.data);
+      final mesOrigem = mesIso(l.dataEfetiva);
+      final mesDestino = mesIso(novaFatura ?? l.data);
 
       String? mesExcluido;
       if (l.despesaFixa && l.serie != null && mesDestino != mesOrigem) {
