@@ -7,6 +7,33 @@ import 'repositorio.dart';
 
 enum TipoRespostaGastos { resposta, escolha, ajuda }
 
+sealed class BlocoRespostaGastos {
+  const BlocoRespostaGastos();
+}
+
+class TextoRespostaGastos extends BlocoRespostaGastos {
+  const TextoRespostaGastos(this.texto);
+  final String texto;
+}
+
+class TabelaRespostaGastos extends BlocoRespostaGastos {
+  const TabelaRespostaGastos({
+    required this.colunas,
+    required this.linhas,
+    this.direita = const [],
+    this.pesos = const [],
+  });
+
+  final List<String> colunas;
+  final List<List<String>> linhas;
+
+  /// Índices das colunas alinhadas à direita (valores numéricos).
+  final List<int> direita;
+
+  /// Proporção opcional da largura de cada coluna (vazio = todas iguais).
+  final List<int> pesos;
+}
+
 class RespostaGastos {
   const RespostaGastos({
     this.titulo,
@@ -15,6 +42,7 @@ class RespostaGastos {
     this.escolha,
     this.opcoes = const [],
     this.usouIaLocal = false,
+    this.blocos = const [],
   });
 
   final String? titulo;
@@ -27,6 +55,10 @@ class RespostaGastos {
   /// texto continuam vindo das consultas determinísticas).
   final bool usouIaLocal;
 
+  /// Versão estruturada para a UI (textos e tabelas). Quando vazio, a UI
+  /// mostra [texto].
+  final List<BlocoRespostaGastos> blocos;
+
   RespostaGastos comIaLocal() => RespostaGastos(
     titulo: titulo,
     texto: texto,
@@ -34,6 +66,7 @@ class RespostaGastos {
     escolha: escolha,
     opcoes: opcoes,
     usouIaLocal: true,
+    blocos: blocos,
   );
 }
 
@@ -243,9 +276,23 @@ class AssistenteGastos {
       mesInicial: mesInicial,
       mesFinal: mesFinal,
     );
+    final texto = _textoGastoCategoria(gasto, mesInicial, mesFinal, meses);
+    final partes = texto.split('\n\n');
     return RespostaGastos(
       titulo: 'Gastos com ${gasto.nomeCategoria}',
-      texto: _textoGastoCategoria(gasto, mesInicial, mesFinal, meses),
+      texto: texto,
+      blocos: [
+        TextoRespostaGastos(partes.first),
+        if (partes.length > 1)
+          TabelaRespostaGastos(
+            colunas: const ['Mês', 'Valor'],
+            linhas: [
+              for (final m in gasto.meses.where((m) => m.valor > 0))
+                [_mesCurto(m.mes), formatarMoeda(m.valor)],
+            ],
+            direita: const [1],
+          ),
+      ],
     );
   }
 
@@ -338,7 +385,57 @@ class AssistenteGastos {
       titulo:
           'Comparação: ${_mesAnoCapitalizado(comp.mesA)} x ${_mesAnoCapitalizado(comp.mesB)}',
       texto: _textoComparacao(comp),
+      blocos: comp.semDados ? const [] : _blocosComparacao(comp),
     );
+  }
+
+  List<BlocoRespostaGastos> _blocosComparacao(ComparacaoMeses comp) {
+    final blocos = <BlocoRespostaGastos>[
+      TabelaRespostaGastos(
+        colunas: ['', _mesCurto(comp.mesA), _mesCurto(comp.mesB)],
+        linhas: [
+          [
+            'Receitas',
+            formatarMoeda(comp.receitasA),
+            formatarMoeda(comp.receitasB),
+          ],
+          [
+            'Despesas',
+            formatarMoeda(comp.despesasA),
+            formatarMoeda(comp.despesasB),
+          ],
+          ['Saldo', formatarMoeda(comp.saldoA), formatarMoeda(comp.saldoB)],
+        ],
+        direita: const [1, 2],
+      ),
+    ];
+    if (comp.diferencas.isEmpty) {
+      blocos.add(
+        const TextoRespostaGastos(
+          'As despesas por categoria ficaram iguais entre os meses.',
+        ),
+      );
+      return blocos;
+    }
+    blocos
+      ..add(const TextoRespostaGastos('Maiores diferenças nas despesas:'))
+      ..add(
+        TabelaRespostaGastos(
+          colunas: const ['Categoria', 'Antes', 'Depois', 'Δ'],
+          linhas: [
+            for (final d in comp.diferencas)
+              [
+                d.nome,
+                formatarMoeda(d.valorA),
+                formatarMoeda(d.valorB),
+                '${_deltaTexto(d.diferenca)}\n${_variacaoTexto(d)}',
+              ],
+          ],
+          direita: const [1, 2, 3],
+          pesos: const [16, 12, 12, 12],
+        ),
+      );
+    return blocos;
   }
 
   Future<RespostaGastos> _executarResumoMes(
@@ -514,22 +611,24 @@ class AssistenteGastos {
       ..add('')
       ..add('Maiores diferenças nas despesas:');
     for (final d in comp.diferencas) {
-      final variacao = switch (d.variacao) {
-        VariacaoDiferencaMeses.novo => 'novo',
-        VariacaoDiferencaMeses.sumiu => 'sumiu',
-        VariacaoDiferencaMeses.percentual =>
-          '${d.percentual >= 0 ? '+' : ''}${d.percentual.toStringAsFixed(0)}%',
-      };
-      final delta = d.diferenca >= 0
-          ? '+${formatarMoeda(d.diferenca)}'
-          : '-${formatarMoeda(d.diferenca.abs())}';
       linhas.add(
         '• ${d.nome}: ${formatarMoeda(d.valorA)} → ${formatarMoeda(d.valorB)} '
-        '($delta, $variacao)',
+        '(${_deltaTexto(d.diferenca)}, ${_variacaoTexto(d)})',
       );
     }
     return linhas.join('\n');
   }
+
+  String _deltaTexto(int diferenca) => diferenca >= 0
+      ? '+${formatarMoeda(diferenca)}'
+      : '-${formatarMoeda(diferenca.abs())}';
+
+  String _variacaoTexto(DiferencaCategoriaMeses d) => switch (d.variacao) {
+    VariacaoDiferencaMeses.novo => 'novo',
+    VariacaoDiferencaMeses.sumiu => 'sumiu',
+    VariacaoDiferencaMeses.percentual =>
+      '${d.percentual >= 0 ? '+' : ''}${d.percentual.toStringAsFixed(0)}%',
+  };
 
   RespostaGastos _ajuda({String? mensagem}) {
     final lista = exemplos.map((e) => '• $e').join('\n');

@@ -38,6 +38,7 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
   Future<void> _perguntar([String? texto]) async {
     final pergunta = (texto ?? _controller.text).trim();
     if (pergunta.isEmpty || _carregando) return;
+    FocusScope.of(context).unfocus();
     _controller.text = pergunta;
     setState(() {
       _carregando = true;
@@ -108,7 +109,6 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final maxLarguraExemplo = MediaQuery.sizeOf(context).width - 96;
     return Material(
       color: tema.scaffoldBackgroundColor,
       child: FundoAuraTopo(
@@ -131,64 +131,45 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              TextField(
-                controller: _controller,
-                enabled: !_carregando,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => _perguntar(),
-                minLines: 1,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: 'Sua pergunta',
-                  hintText: 'Ex.: quanto gastei com carro nos últimos 6 meses?',
-                  prefixIcon: const Icon(Icons.help_outline_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _carregando ? null : () => _perguntar(),
-                icon: const Icon(Icons.send_rounded, size: 18),
-                label: const Text('Perguntar'),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Exemplos',
-                style: TextStyle(
-                  color: context.corSuave,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final exemplo in AssistenteGastos.exemplos)
-                    ActionChip(
-                      label: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: maxLarguraExemplo,
-                        ),
-                        child: Text(
-                          exemplo,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      enabled: !_carregando,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _perguntar(),
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        labelText: 'Sua pergunta',
+                        hintText: 'Digite sua pergunta',
+                        prefixIcon: const Icon(Icons.help_outline_rounded),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      onPressed: _carregando
-                          ? null
-                          : () {
-                              _controller.text = exemplo;
-                              _perguntar(exemplo);
-                            },
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _carregando ? null : () => _perguntar(),
+                    tooltip: 'Perguntar',
+                    style: IconButton.styleFrom(
+                      backgroundColor: tema.colorScheme.primary,
+                      foregroundColor: tema.colorScheme.onPrimary,
+                      disabledBackgroundColor: tema.colorScheme.primary
+                          .withValues(alpha: 0.4),
+                      disabledForegroundColor: tema.colorScheme.onPrimary
+                          .withValues(alpha: 0.7),
+                      minimumSize: const Size(56, 56),
+                    ),
+                    icon: const Icon(Icons.send_rounded, size: 22),
+                  ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               if (_carregando)
                 _CardCarregando(
                   texto: _usandoIa
@@ -281,10 +262,24 @@ class _CardResposta extends StatelessWidget {
               ),
               const SizedBox(height: 8),
             ],
-            SelectableText(
-              resposta.texto,
-              style: const TextStyle(fontSize: 14, height: 1.4),
-            ),
+            if (resposta.blocos.isEmpty)
+              SelectableText(
+                resposta.texto,
+                style: const TextStyle(fontSize: 14, height: 1.4),
+              )
+            else
+              for (var i = 0; i < resposta.blocos.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                switch (resposta.blocos[i]) {
+                  TextoRespostaGastos(:final texto) => SelectableText(
+                    texto,
+                    style: const TextStyle(fontSize: 14, height: 1.4),
+                  ),
+                  TabelaRespostaGastos tabela => _TabelaResposta(
+                    tabela: tabela,
+                  ),
+                },
+              ],
             if (resposta.usouIaLocal) ...[
               const SizedBox(height: 10),
               Text(
@@ -313,6 +308,85 @@ class _CardResposta extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TabelaResposta extends StatelessWidget {
+  const _TabelaResposta({required this.tabela});
+  final TabelaRespostaGastos tabela;
+
+  @override
+  Widget build(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
+    final divisor = esquema.outlineVariant.withValues(alpha: 0.55);
+    Widget celula(
+      String texto, {
+      required bool cabecalho,
+      required bool direita,
+    }) {
+      final conteudo = Text(
+        texto,
+        textAlign: direita ? TextAlign.right : TextAlign.left,
+        style: TextStyle(
+          fontSize: cabecalho ? 11.5 : 12.5,
+          height: 1.25,
+          fontWeight: cabecalho ? FontWeight.w700 : FontWeight.w500,
+          color: cabecalho ? context.corSuave : esquema.onSurface,
+          fontFeatures: Tema.numerosTabulares,
+        ),
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        child: direita
+            ? Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(fit: BoxFit.scaleDown, child: conteudo),
+              )
+            : conteudo,
+      );
+    }
+
+    final colunas = tabela.colunas.length;
+    final pesos = tabela.pesos.length == colunas
+        ? tabela.pesos
+        : List<int>.filled(colunas, 1);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Table(
+        columnWidths: {
+          for (var i = 0; i < colunas; i++)
+            i: FlexColumnWidth(pesos[i].toDouble()),
+        },
+        border: TableBorder(horizontalInside: BorderSide(color: divisor)),
+        children: [
+          TableRow(
+            decoration: BoxDecoration(
+              color: esquema.primary.withValues(alpha: 0.08),
+            ),
+            children: [
+              for (var i = 0; i < tabela.colunas.length; i++)
+                celula(
+                  tabela.colunas[i],
+                  cabecalho: true,
+                  direita: tabela.direita.contains(i),
+                ),
+            ],
+          ),
+          for (final linha in tabela.linhas)
+            TableRow(
+              children: [
+                for (var i = 0; i < linha.length; i++)
+                  celula(
+                    linha[i],
+                    cabecalho: false,
+                    direita: tabela.direita.contains(i),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }

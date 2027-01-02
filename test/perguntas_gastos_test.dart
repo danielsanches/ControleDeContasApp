@@ -433,6 +433,17 @@ void main() {
       expect(resp.texto, contains('Nov/2026: ${formatarMoeda(25000)}'));
       expect(resp.texto, contains('Jan/2027: ${formatarMoeda(30000)}'));
       expect(resp.texto, isNot(contains('Fev/2027')));
+      expect(resp.blocos, hasLength(2));
+      final tabelaGasto = resp.blocos[1] as TabelaRespostaGastos;
+      expect(tabelaGasto.colunas, ['Mês', 'Valor']);
+      expect(tabelaGasto.linhas.first, [
+        'Ago/2026',
+        formatarMoeda(10000),
+      ]);
+      expect(tabelaGasto.linhas.last, [
+        'Jan/2027',
+        formatarMoeda(30000),
+      ]);
 
       final ambiguo = await servico.responder(
         'quanto gastei com manutenção nos últimos 3 meses',
@@ -600,6 +611,20 @@ void main() {
         contains('• Carro: ${formatarMoeda(10000)} → ${formatarMoeda(0)}'),
       );
       expect(comp.texto, contains('sumiu'));
+      expect(comp.blocos, hasLength(3));
+      final tabelaResumo = comp.blocos[0] as TabelaRespostaGastos;
+      expect(tabelaResumo.colunas, ['', 'Nov/2026', 'Dez/2026']);
+      expect(tabelaResumo.linhas.first, [
+        'Receitas',
+        formatarMoeda(500000),
+        formatarMoeda(600000),
+      ]);
+      final tabelaDif = comp.blocos[2] as TabelaRespostaGastos;
+      expect(tabelaDif.colunas, ['Categoria', 'Antes', 'Depois', 'Δ']);
+      expect(tabelaDif.linhas.first.first, 'Casa');
+      expect(tabelaDif.linhas.first[3], contains('+50%'));
+      expect(tabelaDif.linhas[1].first, 'Carro');
+      expect(tabelaDif.linhas[1][3], contains('sumiu'));
 
       final iguais = await servico.responder(
         'comparar novembro e novembro',

@@ -82,7 +82,7 @@ Future<void> _perguntar(WidgetTester tester, String pergunta) async {
     find.widgetWithText(TextField, 'Sua pergunta'),
     pergunta,
   );
-  await tester.tap(find.widgetWithText(FilledButton, 'Perguntar'));
+  await tester.tap(find.byIcon(Icons.send_rounded));
   await tester.pump();
   await _aguardar(tester);
 }
@@ -122,7 +122,7 @@ void main() {
     await initializeDateFormatting('pt_BR');
   });
 
-  testWidgets('pergunta determinística responde e chips de exemplo funcionam', (
+  testWidgets('pergunta determinística responde e nova pergunta substitui', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(600, 1600));
@@ -153,25 +153,66 @@ void main() {
       ),
     );
     expect(find.text('Perguntar aos meus gastos'), findsOneWidget);
+    expect(find.byTooltip('Perguntar'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Perguntar'), findsNothing);
+    expect(find.text('Exemplos'), findsNothing);
     expect(
       find.text('Quanto gastei com Carro nos últimos 6 meses?'),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.text('Como foi meu mês?'), findsOneWidget);
+    expect(find.text('Como foi meu mês?'), findsNothing);
 
-    await tester.tap(
-      find.text('Quanto gastei com Carro nos últimos 6 meses?'),
-    );
-    await tester.pump();
-    await _aguardar(tester);
+    await _perguntar(tester, 'Quanto gastei com Carro nos últimos 6 meses?');
 
     expect(find.text('Gastos com Carro'), findsOneWidget);
     expect(find.textContaining(formatarMoeda(12345)), findsWidgets);
+    expect(find.text('Mês'), findsOneWidget);
+    expect(find.text('Valor'), findsOneWidget);
+    expect(find.text('Jan/2027'), findsOneWidget);
 
-    await tester.tap(find.text('Como foi meu mês?'));
-    await tester.pump();
-    await _aguardar(tester);
+    await _perguntar(tester, 'Como foi meu mês?');
     expect(find.text('Resumo de janeiro de 2027'), findsOneWidget);
+  });
+
+  testWidgets('comparação de meses é exibida em tabelas', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final aberto = (await tester.runAsync(() async {
+      final s = await _abrirServico();
+      final carro = (await s.$2.listarTodasCategorias()).firstWhere(
+        (c) => c.nome == 'Carro',
+      );
+      await _add(
+        s.$2,
+        descricao: 'Uber',
+        valor: 12345,
+        data: DateTime(2027, 1, 10),
+        categoriaId: carro.id,
+      );
+      return s;
+    }))!;
+    final (db, _, servico) = aberto;
+    addTearDown(db.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PerguntasGastosPage(
+          servico: servico,
+          hoje: DateTime(2027, 1, 15),
+        ),
+      ),
+    );
+    await _perguntar(tester, 'comparar dezembro e janeiro');
+
+    expect(
+      find.text('Comparação: Dezembro de 2026 x Janeiro de 2027'),
+      findsOneWidget,
+    );
+    expect(find.byType(Table), findsNWidgets(2));
+    expect(find.text('Receitas'), findsOneWidget);
+    expect(find.text('Categoria'), findsOneWidget);
+    expect(find.text('Carro'), findsOneWidget);
+    expect(find.textContaining('novo'), findsOneWidget);
   });
 
   testWidgets('pergunta desconhecida mostra ajuda', (tester) async {
@@ -275,12 +316,12 @@ void main() {
       find.widgetWithText(TextField, 'Sua pergunta'),
       'quanto gastei com carro',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Perguntar'));
+    await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump();
 
     expect(find.text('Buscando resposta…'), findsOneWidget);
-    final botao = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Perguntar'),
+    final botao = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.send_rounded),
     );
     expect(botao.onPressed, isNull);
 
@@ -312,7 +353,7 @@ void main() {
       find.widgetWithText(TextField, 'Sua pergunta'),
       'me explica isso pra mim',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Perguntar'));
+    await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump();
     await tester.pump();
 
@@ -321,8 +362,8 @@ void main() {
       find.textContaining('20 a 30 segundos'),
       findsOneWidget,
     );
-    final botao = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Perguntar'),
+    final botao = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.send_rounded),
     );
     expect(botao.onPressed, isNull);
 
