@@ -108,6 +108,7 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
+    final maxLarguraExemplo = MediaQuery.sizeOf(context).width - 96;
     return Material(
       color: tema.scaffoldBackgroundColor,
       child: FundoAuraTopo(
@@ -168,7 +169,16 @@ class _PerguntasGastosPageState extends State<PerguntasGastosPage> {
                 children: [
                   for (final exemplo in AssistenteGastos.exemplos)
                     ActionChip(
-                      label: Text(exemplo),
+                      label: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: maxLarguraExemplo,
+                        ),
+                        child: Text(
+                          exemplo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       onPressed: _carregando
                           ? null
                           : () {
