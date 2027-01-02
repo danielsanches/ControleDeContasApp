@@ -253,6 +253,10 @@ void main() {
       expect(chamadaSql.sistema, contains('SQLite'));
       expect(chamadaSql.sistema, contains('lancamentos'));
       expect(chamadaSql.sistema, contains('COALESCE(l.fatura, l.data)'));
+      expect(
+        chamadaSql.sistema,
+        contains('substr(COALESCE(l.fatura, l.data), 1, 4)'),
+      );
       expect(chamadaSql.sistema, contains('Hoje é 2027-01-15'));
       expect(chamadaSql.prompt, contains(_fraseForaDoParser));
 
@@ -265,6 +269,22 @@ void main() {
       expect(chamadaResumo.prompt, contains(formatarMoeda(15000)));
     },
   );
+
+  test('ano inteiro com categoria reconhecida usa o deterministico', () async {
+    final amb = await _preparar(respostasIa: ['SELECT 1 AS x', 'resposta']);
+    addTearDown(amb.db.close);
+    await _semearDados(amb.repo);
+
+    final r = await amb.servico.responder(
+      'Quanto gastei com Carro em 2026?',
+      hoje: DateTime(2027, 1, 15),
+    );
+    expect(r.usouIaLocal, isFalse);
+    expect(r.titulo, 'Gastos com Carro');
+    expect(r.texto, contains('Em 2026 você gastou'));
+    expect(r.texto, contains(formatarMoeda(15000)));
+    expect(amb.motor.chamadasGerar, 0);
+  });
 
   test(
     'categoria desconhecida ou qualificador extra vai para o SQL quando a IA esta pronta',

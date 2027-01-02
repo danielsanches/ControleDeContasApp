@@ -165,6 +165,20 @@ void main() {
       expect(sem.semCategoria, isTrue);
       expect(sem.categoriaId, isNull);
       expect(sem.mes, DateTime(2026, 12, 1));
+
+      final ano = _reconhecida(
+        _interpretar('quanto gastei com carro em 2026?'),
+      );
+      expect(ano.categoriaId, 2);
+      expect(ano.ano, 2026);
+      expect(ano.mes, isNull);
+      expect(ano.meses, isNull);
+
+      final iso = _reconhecida(
+        _interpretar('quanto gastei com carro em 2026-12'),
+      );
+      expect(iso.ano, isNull);
+      expect(iso.mes, DateTime(2026, 12, 1));
     });
 
     test('categoria ambígua pede escolha com caminho e reexecuta com id', () {
@@ -444,6 +458,20 @@ void main() {
         'Jan/2027',
         formatarMoeda(30000),
       ]);
+
+      final anoInteiro = await servico.responder(
+        'quanto gastei com carro em 2026?',
+        hoje: DateTime(2027, 1, 15),
+      );
+      expect(anoInteiro.titulo, 'Gastos com Carro');
+      expect(
+        anoInteiro.texto,
+        contains(
+          'Em 2026 você gastou ${formatarMoeda(35000)} com Carro.',
+        ),
+      );
+      expect(anoInteiro.texto, isNot(contains('Jan/2027')));
+      expect(anoInteiro.texto, isNot(contains('Fev/2027')));
 
       final ambiguo = await servico.responder(
         'quanto gastei com manutenção nos últimos 3 meses',

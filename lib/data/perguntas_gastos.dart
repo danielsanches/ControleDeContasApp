@@ -19,6 +19,7 @@ class PerguntaGastos {
     this.semCategoria = false,
     this.meses,
     this.mes,
+    this.ano,
     this.mesA,
     this.mesB,
     this.cartaoId,
@@ -30,6 +31,9 @@ class PerguntaGastos {
   /// Null com [semCategoria] true = "Sem categoria".
   final int? categoriaId;
   final bool semCategoria;
+
+  /// Ano inteiro (janeiro a dezembro) quando a pergunta diz "em 2026".
+  final int? ano;
 
   /// "Últimos N meses" (1..24) quando a intenção é gasto por categoria.
   final int? meses;
@@ -192,6 +196,22 @@ DateTime _resolverMes(int mes, int? ano, DateTime hoje) {
 
 List<_RefMes> _extrairMeses(String norm, DateTime hoje) {
   final refs = <_RefMes>[];
+
+  // ISO: 2026-12 (mês/ano).
+  final regexIso = RegExp(r'(?:^|\D)(\d{4})-(\d{2})(?!\d|-\d)');
+  for (final m in regexIso.allMatches(norm)) {
+    final ano = int.tryParse(m.group(1)!);
+    final mes = int.tryParse(m.group(2)!);
+    if (ano == null ||
+        mes == null ||
+        mes < 1 ||
+        mes > 12 ||
+        ano < 1900 ||
+        ano > 2100) {
+      continue;
+    }
+    refs.add(_RefMes(DateTime(ano, mes, 1), m.start));
+  }
 
   // Números: 12/2026, 12/26 (evita datas com dois "/").
   final regexNum = RegExp(r'(?:^|\D)(\d{1,2})/(\d{2,4})(?!\d|/)');
@@ -471,6 +491,7 @@ InterpretacaoPergunta _interpretarGastoCategoria(
 ) {
   int? meses;
   DateTime? mes;
+  int? ano;
   final mUltimos =
       RegExp(
         r'\b(?:nos\s+)?ultimos?\s+(\d{1,2})(?:\s+mes(?:es)?)?\b',
@@ -488,7 +509,15 @@ InterpretacaoPergunta _interpretarGastoCategoria(
   } else if (refs.isNotEmpty) {
     mes = refs.first.mes;
   } else {
-    mes = DateTime(hoje.year, hoje.month, 1);
+    final mAno = RegExp(
+      r'(?:^|\D)((?:19|20)\d{2})(?!\d|[-/]\d)',
+    ).firstMatch(norm);
+    final valorAno = mAno == null ? null : int.tryParse(mAno.group(1)!);
+    if (valorAno != null) {
+      ano = valorAno;
+    } else {
+      mes = DateTime(hoje.year, hoje.month, 1);
+    }
   }
 
   PerguntaGastos pendente({int? categoriaId, bool semCategoria = false}) =>
@@ -498,6 +527,7 @@ InterpretacaoPergunta _interpretarGastoCategoria(
         semCategoria: semCategoria,
         meses: meses,
         mes: mes,
+        ano: ano,
       );
 
   if (_contemFrase(norm, 'sem categoria')) {
@@ -621,6 +651,7 @@ PerguntaGastos aplicarEscolhaGastos(
     semCategoria: resolverCategoria ? opcao.semCategoria : p.semCategoria,
     meses: p.meses,
     mes: p.mes,
+    ano: p.ano,
     mesA: p.mesA,
     mesB: p.mesB,
     cartaoId: resolverCategoria ? p.cartaoId : opcao.id,

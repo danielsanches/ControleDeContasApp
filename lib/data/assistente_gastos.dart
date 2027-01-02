@@ -154,12 +154,13 @@ class AssistenteGastos {
 
   bool _temQualificadorIgnorado(String texto) {
     final norm = normalizarTextoGastos(texto);
-    if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(norm)) return true;
+    final anos = RegExp(r'\b(?:19|20)\d{2}\b').allMatches(norm).length;
+    if (anos > 1) return true;
     return RegExp(
       r'\b(cartao|cartoes|conta|contas|receita|receitas|recebi|ganhei|salario|'
       r'ano passado|ano retrasado|este ano|esse ano|neste ano|nesse ano|'
       r'semestre|trimestre|semana|semanas|dia|dias|hoje|ontem|anteontem|desde|'
-      r'acumulado|fixos?|fixas?|parcelad[oa]s?|parcelas?|pendentes?|'
+      r'entre|ate|acumulado|fixos?|fixas?|parcelad[oa]s?|parcelas?|pendentes?|'
       r'confirmad[oa]s?|descricao|estabelecimento|mes passado|mes que vem|'
       r'proximo mes|esse mes|este mes)\b',
     ).hasMatch(norm);
@@ -406,6 +407,13 @@ class AssistenteGastos {
       final periodo = periodoMesesAte(hoje, meses);
       mesInicial = periodo.$1;
       mesFinal = periodo.$2;
+    } else if (pergunta.ano != null) {
+      final ano = pergunta.ano!;
+      if (ano < 1900 || ano > 2100) {
+        return _ajuda(mensagem: 'Informe um ano válido.');
+      }
+      mesInicial = DateTime(ano, 1, 1);
+      mesFinal = DateTime(ano, 12, 1);
     } else {
       final base = pergunta.mes ?? DateTime(hoje.year, hoje.month, 1);
       mesInicial = DateTime(base.year, base.month, 1);
@@ -603,6 +611,10 @@ class AssistenteGastos {
       final periodo = periodoMesesAte(hoje, meses);
       mesInicial = periodo.$1;
       mesFinal = periodo.$2;
+    } else if (pendente.ano != null) {
+      final ano = pendente.ano!;
+      mesInicial = DateTime(ano, 1, 1);
+      mesFinal = DateTime(ano, 12, 1);
     } else {
       final base = pendente.mes ?? DateTime(hoje.year, hoje.month, 1);
       mesInicial = DateTime(base.year, base.month, 1);
@@ -665,20 +677,29 @@ class AssistenteGastos {
     final mesmoMes =
         mesInicial.year == mesFinal.year &&
         mesInicial.month == mesFinal.month;
+    final anoInteiro =
+        mesInicial.year == mesFinal.year &&
+        mesInicial.month == 1 &&
+        mesFinal.month == 12;
     final periodo = mesmoMes
         ? 'em ${_mesAno(mesFinal)}'
         : (meses != null
               ? 'nos últimos $meses ${meses == 1 ? 'mês' : 'meses'} '
                     '(${_mesAno(mesInicial)} a ${_mesAno(mesFinal)})'
-              : 'de ${_mesAno(mesInicial)} a ${_mesAno(mesFinal)}');
+              : (anoInteiro
+                    ? 'em ${mesInicial.year}'
+                    : 'de ${_mesAno(mesInicial)} a ${_mesAno(mesFinal)}'));
     if (gasto.total == 0) {
       return 'Não encontrei gastos com ${gasto.nomeCategoria} $periodo.';
     }
     final cabecalho = mesmoMes
         ? 'Em ${_mesAno(mesInicial)} você gastou '
               '${formatarMoeda(gasto.total)} com ${gasto.nomeCategoria}.'
-        : 'Você gastou ${formatarMoeda(gasto.total)} com '
-              '${gasto.nomeCategoria} $periodo.';
+        : (anoInteiro
+              ? 'Em ${mesInicial.year} você gastou '
+                    '${formatarMoeda(gasto.total)} com ${gasto.nomeCategoria}.'
+              : 'Você gastou ${formatarMoeda(gasto.total)} com '
+                    '${gasto.nomeCategoria} $periodo.');
     final quebra = gasto.meses
         .where((m) => m.valor > 0)
         .map((m) => '• ${_mesCurto(m.mes)}: ${formatarMoeda(m.valor)}')
